@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import request from 'supertest';
 import { criarApp } from '../src/app.js';
 import { banco } from '../src/db.js';
+import { editarConta, revisarMudancaDeCidade } from '../src/usuarios.js';
 import { criarBancoEmMemoria, limparBanco, fecharBancoEmMemoria } from './banco-em-memoria.js';
 import { caixaDeSaida } from './configurar.js';
 import {
@@ -196,5 +197,114 @@ describe('H-18 — a coordenação revisa o alerta de mudança de cidade sem rea
     expect((await revisar(ong, conta.id)).status).toBe(403);
     expect((await revisar(request(app), conta.id)).status).toBe(401);
     expect((await mudancas(marta)).body.map((alerta) => alerta.id)).toEqual([conta.id]);
+  });
+});
+
+const UM_DIA = 24 * 60 * 60 * 1000;
+
+function idasEVoltas(agente) {
+  return agente.get('/api/ongs/idas-e-voltas');
+}
+
+// Muda a cidade pela regra, com o "agora" fixo (ADR 0007): é o que deixa o
+// teste pôr dias entre a ida e a volta sem esperar.
+let hoje;
+
+function diaDepois(dias) {
+  return new Date(hoje + dias * UM_DIA);
+}
+
+async function mudarNoDia(conta, cidade, dias) {
+  const atual = await banco().usuario.findUnique({ where: { id: conta.id } });
+  await editarConta(atual, { estado: ESTADO, cidade }, diaDepois(dias));
+}
+
+describe('H-19 — a coordenação vê a ONG que foi e voltou (ADR 0018)', () => {
+  beforeEach(() => {
+    hoje = Date.now();
+  });
+
+  it('CA-19.1 — a ONG que saiu e voltou em 10 dias aparece, com o caminho e as datas, e fica fora de "Mudaram de cidade"', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    const { conta } = await ongAprovadaPela(marta);
+
+    await mudarNoDia(conta, OUTRA_CIDADE, 1);
+    await mudarNoDia(conta, CIDADE, 11);
+
+    const res = await idasEVoltas(marta);
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0]).toMatchObject({ id: conta.id, cidade: CIDADE, passou_por: [OUTRA_CIDADE], mudancas: 2 });
+    expect(Date.parse(res.body[0].voltou_em) - Date.parse(res.body[0].saiu_em)).toBe(10 * UM_DIA);
+    expect((await mudancas(marta)).body).toEqual([]);
+  });
+
+  it('CA-19.2 — a volta depois da janela de 30 dias não é marcada', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    const { conta } = await ongAprovadaPela(marta);
+
+    await mudarNoDia(conta, OUTRA_CIDADE, 1);
+    await mudarNoDia(conta, CIDADE, 41);
+
+    expect((await idasEVoltas(marta)).body).toEqual([]);
+  });
+
+  it('CA-19.3 — o caminho guarda as cidades do meio', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    const { conta } = await ongAprovadaPela(marta);
+
+    await mudarNoDia(conta, OUTRA_CIDADE, 1);
+    await mudarNoDia(conta, TERCEIRA_CIDADE, 3);
+    await mudarNoDia(conta, CIDADE, 5);
+
+    expect((await idasEVoltas(marta)).body[0].passou_por).toEqual([OUTRA_CIDADE, TERCEIRA_CIDADE]);
+  });
+
+  it('CA-19.4 — "está tudo bem" também tira a conta desta lista', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    const { conta } = await ongAprovadaPela(marta);
+    await mudarNoDia(conta, OUTRA_CIDADE, 1);
+    await mudarNoDia(conta, CIDADE, 2);
+
+    // A revisão vem depois das mudanças, que estão no futuro do relógio de
+    // verdade: por isso ela é gravada pela regra com o "agora" de depois.
+    const martaNoBanco = await banco().usuario.findUnique({ where: { email: 'marta@pratocheio.org' } });
+    await revisarMudancaDeCidade(martaNoBanco, conta.id, diaDepois(3));
+
+    expect((await idasEVoltas(marta)).body).toEqual([]);
+  });
+
+  it('CA-19.5 — quem foi, voltou e mudou de novo fica em "Mudaram de cidade", com a marca de ida e volta', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    const { conta } = await ongAprovadaPela(marta);
+
+    await mudarNoDia(conta, OUTRA_CIDADE, 1);
+    await mudarNoDia(conta, CIDADE, 2);
+    await mudarNoDia(conta, TERCEIRA_CIDADE, 3);
+
+    expect((await idasEVoltas(marta)).body).toEqual([]);
+    const [alerta] = (await mudancas(marta)).body;
+    expect(alerta).toMatchObject({ id: conta.id, cidade: TERCEIRA_CIDADE, ida_e_volta: true, mudancas: 3 });
+  });
+
+  it('CA-19.6 — o doador que foi e voltou e a ONG parada ficam fora', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    await ongAprovadaPela(marta);
+    const doador = await entrarComoDoador(app);
+    const contaDoDoador = (await doador.get('/api/eu')).body;
+
+    await mudarNoDia(contaDoDoador, OUTRA_CIDADE, 1);
+    await mudarNoDia(contaDoDoador, CIDADE, 2);
+
+    expect((await idasEVoltas(marta)).body).toEqual([]);
+  });
+
+  it('CA-19.7 — só a coordenação vê: doador e ONG recebem 403, e sem login 401', async () => {
+    const doador = await entrarComoDoador(app);
+    const ong = await entrarComoOng(app);
+
+    expect((await idasEVoltas(doador)).status).toBe(403);
+    expect((await idasEVoltas(ong)).status).toBe(403);
+    expect((await idasEVoltas(request(app))).status).toBe(401);
   });
 });

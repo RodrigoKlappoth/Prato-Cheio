@@ -217,6 +217,7 @@ function entrouComo(usuario) {
     mostrarTela('tela-coordenacao');
     carregarPedidos();
     carregarMudancas();
+    carregarIdasEVoltas();
   } else if (usuario.papel === 'ong') {
     const aviso = avisoDaConta(usuario);
     $('situacao-da-conta').textContent = aviso;
@@ -742,6 +743,7 @@ function cartaoDaMudanca(conta, ordem) {
       'comanda-origem',
       `${conta.cidade_anterior}/${conta.estado_anterior} → ${conta.cidade}/${conta.estado}`
         + (conta.mudancas > 1 ? ` · ${conta.mudancas} mudanças` : '')
+        + (conta.ida_e_volta ? ' · foi e voltou no caminho' : '')
     ),
     rodape
   );
@@ -769,13 +771,42 @@ async function decidirSobreMudanca(conta, acao, cartao, botoes) {
   avisar(acao === 'revisar-mudanca'
     ? `${conta.nome} continua aprovada, agora em ${conta.cidade}. A revisão ficou registrada`
     : `${conta.nome} volta a não aceitar doações`);
+  // O mesmo cartão serve às duas listas da coordenação: depois da decisão,
+  // as duas se recarregam.
   setTimeout(() => {
     cartao.remove();
-    if (!$('mudancas').querySelector('.comanda')) $('mudancas').replaceChildren(semMudancas());
+    carregarMudancas();
+    carregarIdasEVoltas();
   }, reduzirAnimacoes.matches ? 0 : 900);
 }
 
 $('atualizar-mudancas').addEventListener('click', carregarMudancas);
+
+// A ida e volta (ADR 0018): a conta está onde foi aprovada, mas passou por
+// outra cidade. As saídas são as mesmas da lista de cima.
+function cartaoDaIdaEVolta(conta, ordem) {
+  const cartao = cartaoDaMudanca(
+    { ...conta, cidade_anterior: conta.cidade, estado_anterior: conta.estado, mudada_em: conta.voltou_em },
+    ordem
+  );
+  cartao.querySelector('.comanda-prazo').firstChild.textContent = `Voltou em ${diaLegivel(conta.voltou_em)}`;
+  cartao.querySelector('.comanda-origem').textContent =
+    `${[conta.cidade, ...conta.passou_por, conta.cidade].join(' → ')} · saiu em ${diaLegivel(conta.saiu_em)}`;
+  return cartao;
+}
+
+async function carregarIdasEVoltas() {
+  const { ok, status, dados } = await chamarApi('/api/ongs/idas-e-voltas');
+  if (status === 401) return sessaoEncerrada();
+  if (!ok) return avisar(dados.erro, 'erro');
+  $('idas-e-voltas').replaceChildren(
+    ...(dados.length
+      ? dados.map(cartaoDaIdaEVolta)
+      : [cartaoVazio('Nenhuma ida e volta.', 'Se uma ONG aprovada sair da cidade e voltar em até 30 dias, ela aparece aqui.')])
+  );
+}
+
+$('atualizar-idas-e-voltas').addEventListener('click', carregarIdasEVoltas);
 
 const HISTORICO = {
   doador: {
@@ -885,6 +916,7 @@ document.addEventListener('visibilitychange', () => {
   if (!$('tela-coordenacao').hidden) {
     carregarPedidos();
     carregarMudancas();
+    carregarIdasEVoltas();
   }
 });
 

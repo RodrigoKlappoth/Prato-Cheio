@@ -477,9 +477,66 @@ function voltouParaOndeEstava(alerta) {
 export async function listarOngsQueMudaramDeCidade(coordenador) {
   exigirPapel(coordenador, 'coordenacao', 'só a coordenação vê as mudanças de cidade das contas de ONG');
 
+  // A conta que está noutra cidade e, no caminho, também foi e voltou de
+  // alguma, leva a marca: é a mesma pergunta da outra lista, dentro desta.
   return (await mudancasDepoisDaReferencia())
-    .map(alertaDa)
+    .map((grupo) => ({ ...alertaDa(grupo), ida_e_volta: Boolean(primeiraIdaEVolta(grupo.mudancas)) }))
     .filter((alerta) => !voltouParaOndeEstava(alerta));
+}
+
+// A ida e volta que o ADR 0012 deixou passar (ADR 0018): sair de uma cidade e
+// voltar para ela em até 30 dias. Janela curta o bastante para não marcar quem
+// se mudou de verdade e voltou meses depois, e longa o bastante para pegar quem
+// foi à cidade vizinha na semana de uma doação grande e voltou.
+export const JANELA_DA_IDA_E_VOLTA = 30 * 24 * 60 * 60 * 1000;
+
+function mesmaLocalidade(a, b) {
+  return a.estado === b.estado && a.cidade === b.cidade;
+}
+
+// A primeira ida e volta dentro da janela entre as mudanças da conta: a saída
+// de uma localidade e a primeira volta a ela, com as cidades do meio.
+function primeiraIdaEVolta(mudancas) {
+  for (const [i, saida] of mudancas.entries()) {
+    const origem = { estado: saida.estado_anterior, cidade: saida.cidade_anterior };
+    const volta = mudancas
+      .slice(i + 1)
+      .find((mudanca) => mesmaLocalidade({ estado: mudanca.estado_novo, cidade: mudanca.cidade_novo }, origem));
+    if (volta && volta.mudada_em - saida.mudada_em <= JANELA_DA_IDA_E_VOLTA) {
+      const caminho = mudancas.slice(i, mudancas.indexOf(volta)).map((mudanca) => mudanca.cidade_novo);
+      return { origem, caminho, saiu_em: saida.mudada_em, voltou_em: volta.mudada_em };
+    }
+  }
+  return undefined;
+}
+
+// A lista das contas que foram e voltaram (ADR 0018). É uma lista separada da
+// de quem mudou de cidade, e não uma linha a mais nela: lá, a pergunta é "a
+// conta ainda está onde eu aprovei?", e para estas a resposta é sim (CA-11.7).
+// A pergunta aqui é outra — "por que ela saiu e voltou?" —, e a resposta pode
+// ser uma doação aceita em outra cidade com a aprovação desta.
+export async function listarOngsQueForamEVoltaram(coordenador) {
+  exigirPapel(coordenador, 'coordenacao', 'só a coordenação vê as mudanças de cidade das contas de ONG');
+
+  const idasEVoltas = [];
+  for (const grupo of await mudancasDepoisDaReferencia()) {
+    const alerta = alertaDa(grupo);
+    if (!voltouParaOndeEstava(alerta)) continue;
+    const idaEVolta = primeiraIdaEVolta(grupo.mudancas);
+    if (!idaEVolta) continue;
+    idasEVoltas.push({
+      id: alerta.id,
+      nome: alerta.nome,
+      email: alerta.email,
+      estado: alerta.estado,
+      cidade: alerta.cidade,
+      passou_por: idaEVolta.caminho,
+      saiu_em: idaEVolta.saiu_em,
+      voltou_em: idaEVolta.voltou_em,
+      mudancas: alerta.mudancas
+    });
+  }
+  return idasEVoltas;
 }
 
 // "Eu vi a mudança e está tudo bem" (ADR 0018). Tira a conta da lista sem
