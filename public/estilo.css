@@ -117,6 +117,9 @@ h2[tabindex="-1"]:focus { outline: none; }
 
 .cartao h2 { margin-bottom: 0.5rem; }
 
+/* Segundo cartão da mesma tela, como o de e-mail e senha em Minha conta. */
+.cartao.separado { margin-top: 1.5rem; }
+
 label { margin-top: 0.65rem; font-weight: 700; font-size: 0.98rem; }
 
 label:first-of-type { margin-top: 0; }

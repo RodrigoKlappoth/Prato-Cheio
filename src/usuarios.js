@@ -58,6 +58,26 @@ function localidadeDaConta(dados) {
   return { estado, cidade };
 }
 
+// A mesma política vale no cadastro, na troca de senha e na recuperação: uma
+// senha que o cadastro recusaria não pode entrar pela porta dos fundos.
+function exigirSenhaValida(senha) {
+  if (senha.length < TAMANHO_MINIMO_DA_SENHA) {
+    throw falha(`a senha precisa ter pelo menos ${TAMANHO_MINIMO_DA_SENHA} caracteres`);
+  }
+}
+
+function exigirEmailValido(email) {
+  if (!email.includes('@')) {
+    throw falha('e-mail inválido');
+  }
+}
+
+async function exigirEmailLivre(email) {
+  if (await repo.buscarUsuarioPorEmail(email)) {
+    throw falha('este e-mail já tem cadastro');
+  }
+}
+
 async function cadastrar(dados, papel, situacao = 'aprovada') {
   const conta = {
     nome: texto(dados.nome),
@@ -70,15 +90,9 @@ async function cadastrar(dados, papel, situacao = 'aprovada') {
   // que decide para quais ONGs a doação dele aparece (RN-06, ADR 0009).
   const { estado, cidade } = localidadeDaConta(dados);
 
-  if (!conta.email.includes('@')) {
-    throw falha('e-mail inválido');
-  }
-  if (conta.senha.length < TAMANHO_MINIMO_DA_SENHA) {
-    throw falha(`a senha precisa ter pelo menos ${TAMANHO_MINIMO_DA_SENHA} caracteres`);
-  }
-  if (await repo.buscarUsuarioPorEmail(conta.email)) {
-    throw falha('este e-mail já tem cadastro');
-  }
+  exigirEmailValido(conta.email);
+  exigirSenhaValida(conta.senha);
+  await exigirEmailLivre(conta.email);
 
   const usuario = await repo.inserirUsuario({
     nome: conta.nome,
@@ -176,6 +190,57 @@ export async function editarConta(usuario, dados = {}, agora = new Date()) {
   }
 
   return conta;
+}
+
+// E-mail e senha são a identificação da conta (ADR 0003), e por isso mudam por
+// uma porta separada da correção de nome e cidade (RN-07): esta pede a senha
+// atual. Quem pegou o celular destravado de alguém, com a sessão aberta, corrige
+// a cidade, mas não toma a conta trocando o e-mail (ADR 0013).
+//
+// Senha atual errada é 403, e não 401: a pessoa está identificada pela sessão;
+// o que falta é a prova para esta ação. 401 faria a tela encerrar a sessão de
+// quem só errou uma letra.
+export async function trocarAcesso(usuario, dados = {}, tokenDaSessao) {
+  exigirLogin(usuario);
+
+  const email = dados.email === undefined ? undefined : texto(dados.email).toLowerCase();
+  const senhaNova = dados.senha_nova === undefined ? undefined : senhaDigitada(dados.senha_nova);
+  const trocaEmail = email !== undefined && email !== usuario.email;
+  const trocaSenha = senhaNova !== undefined && senhaNova !== '';
+
+  if (!trocaEmail && !trocaSenha) {
+    throw falha('informe o e-mail novo ou a senha nova');
+  }
+  if (!senhaDigitada(dados.senha_atual)) {
+    throw falha('campos obrigatórios não preenchidos: senha_atual');
+  }
+
+  // Tudo é conferido antes de qualquer escrita: trocar o e-mail e depois recusar
+  // a senha nova deixaria a pessoa sem saber qual das duas valeu.
+  if (trocaEmail) {
+    exigirCampos({ email }, ['email']);
+    exigirEmailValido(email);
+  }
+  if (trocaSenha) exigirSenhaValida(senhaNova);
+
+  const conta = await repo.buscarUsuarioPorId(usuario.id);
+  if (!(await senhaConfere(senhaDigitada(dados.senha_atual), conta.senha_hash))) {
+    throw falha('a senha atual não confere', 403);
+  }
+  if (trocaEmail) await exigirEmailLivre(email);
+
+  const atualizada = await repo.atualizarAcesso({
+    id: usuario.id,
+    email: trocaEmail ? email : undefined,
+    senhaHash: trocaSenha ? await gerarHashDaSenha(senhaNova) : undefined
+  });
+
+  // Senha trocada encerra as outras sessões: se a troca é porque alguém
+  // descobriu a senha, a sessão que essa pessoa já abriu precisa cair junto.
+  // A sessão de quem trocou continua, para a tela não pedir login de novo.
+  if (trocaSenha) await repo.apagarSessoesDaConta(usuario.id, { exceto: tokenDaSessao });
+
+  return semSenha(atualizada);
 }
 
 export async function entrar(dados = {}) {

@@ -292,6 +292,9 @@ function abrirMinhaConta() {
   mostrarCidadesDoEstado('minha');
   $('minha-cidade').value = usuarioAtual.cidade;
   $('dica-minha-cidade').hidden = usuarioAtual.papel === 'coordenacao';
+  $('form-acesso').reset();
+  mostrarErro($('form-acesso'), '');
+  $('acesso-email').value = usuarioAtual.email;
   mostrarTela('tela-minha-conta');
   $('minha-nome').focus();
 }
@@ -319,6 +322,24 @@ $('form-minha-conta').addEventListener('submit', (evento) => {
     // Volta pela mesma porta da entrada: a cidade pode ter mudado, e com ela as
     // listas da tela.
     entrouComo(dados);
+  });
+});
+
+// E-mail e senha mudam num formulário separado, que pede a senha atual
+// (ADR 0013). Senha atual errada volta 403, e não 401: a sessão continua.
+$('form-acesso').addEventListener('submit', (evento) => {
+  evento.preventDefault();
+  const formulario = evento.currentTarget;
+  enviar(formulario, 'Trocando…', async () => {
+    const corpo = { email: $('acesso-email').value, senha_atual: $('acesso-senha-atual').value };
+    if ($('acesso-senha-nova').value) corpo.senha_nova = $('acesso-senha-nova').value;
+    const { ok, status, dados } = await chamarApi('/api/eu/acesso', { metodo: 'PATCH', corpo });
+    if (status === 401) return sessaoEncerrada();
+    if (!ok) return dados.erro;
+    usuarioAtual = { ...usuarioAtual, ...dados };
+    formulario.reset();
+    $('acesso-email').value = dados.email;
+    avisar(corpo.senha_nova ? 'senha trocada. Os outros aparelhos vão pedir login de novo' : 'e-mail trocado');
   });
 });
 

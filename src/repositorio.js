@@ -1,4 +1,5 @@
 import { banco } from './db.js';
+import { falha } from './regras.js';
 
 export async function inserir({ tipo, quantidade, validade, doadorId, estado, cidade }) {
   return banco().doacao.create({
@@ -109,6 +110,29 @@ export async function buscarUsuarioPorId(id) {
 // e-mail, senha, papel e situação não entram nesta instrução.
 export async function atualizarConta({ id, nome, estado, cidade }) {
   return banco().usuario.update({ where: { id }, data: { nome, estado, cidade } });
+}
+
+// E-mail e senha mudam só por aqui, numa instrução separada da correção de nome
+// e cidade: a regra que chama esta função conferiu a senha atual (ADR 0013).
+// Campo undefined fica como está — é o que o Prisma faz com undefined.
+//
+// O e-mail é único no banco, e a regra já conferiu antes; a conferência e a
+// escrita são duas instruções, então duas contas pedindo o mesmo e-mail no
+// mesmo milissegundo ainda podem chegar aqui juntas. Quem perde recebe a mesma
+// mensagem que receberia da regra, e não um erro do Prisma.
+export async function atualizarAcesso({ id, email, senhaHash }) {
+  try {
+    return await banco().usuario.update({ where: { id }, data: { email, senha_hash: senhaHash } });
+  } catch (erro) {
+    if (erro.code === 'P2002') throw falha('este e-mail já tem cadastro');
+    throw erro;
+  }
+}
+
+export async function apagarSessoesDaConta(usuarioId, { exceto } = {}) {
+  await banco().sessao.deleteMany({
+    where: { usuario_id: usuarioId, ...(exceto ? { token: { not: exceto } } : {}) }
+  });
 }
 
 // O rastro da mudança de localidade da conta (RN-08, ADR 0012). Fica ao lado da

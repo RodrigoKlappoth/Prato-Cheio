@@ -177,10 +177,29 @@
           </div>
         </div>
         <p class="dica" id="dica-minha-cidade">Você vê e publica as doações da cidade escolhida.</p>
-        <p class="dica">O e-mail e a senha da conta não mudam por aqui.</p>
         <p class="erro" role="alert" hidden></p>
         <button type="submit" class="botao botao-cheio">Salvar</button>
         <button type="button" class="botao-texto trocar" id="voltar-da-minha-conta">Voltar</button>
+      </form>
+
+      <form class="cartao separado" id="form-acesso" novalidate>
+        <h2>E-mail e senha</h2>
+        <label for="acesso-email">E-mail</label>
+        <input id="acesso-email" type="email" autocomplete="email" inputmode="email">
+        <label for="acesso-senha-nova">Senha nova</label>
+        <div class="campo-senha">
+          <input id="acesso-senha-nova" type="password" autocomplete="new-password" aria-describedby="dica-senha-nova">
+          <button type="button" class="botao-texto" data-mostrar-senha="acesso-senha-nova" aria-pressed="false">Mostrar</button>
+        </div>
+        <p class="dica" id="dica-senha-nova">Deixe em branco para manter a senha. Pelo menos 8 caracteres.</p>
+        <label for="acesso-senha-atual">Senha atual</label>
+        <div class="campo-senha">
+          <input id="acesso-senha-atual" type="password" autocomplete="current-password" aria-describedby="dica-senha-atual">
+          <button type="button" class="botao-texto" data-mostrar-senha="acesso-senha-atual" aria-pressed="false">Mostrar</button>
+        </div>
+        <p class="dica" id="dica-senha-atual">Para trocar o e-mail ou a senha, confirme a senha de agora.</p>
+        <p class="erro" role="alert" hidden></p>
+        <button type="submit" class="botao botao-cheio">Trocar e-mail ou senha</button>
       </form>
     </section>
 

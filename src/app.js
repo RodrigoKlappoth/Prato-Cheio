@@ -83,6 +83,11 @@ export function criarApp() {
   // o que não vem no corpo fica como está (H-09, ADR 0011).
   app.patch('/api/eu', responder((req) => usuarios.editarConta(req.usuario, req.body)));
 
+  // E-mail e senha mudam por aqui, e não pelo PATCH /api/eu: esta rota exige a
+  // senha atual (ADR 0013). A sessão de quem pediu é passada para sobreviver à
+  // troca de senha, que encerra as outras.
+  app.patch('/api/eu/acesso', responder((req) => usuarios.trocarAcesso(req.usuario, req.body, lerSessao(req))));
+
   app.get('/api/ongs/pendentes', responder((req) => usuarios.listarOngsPendentes(req.usuario)));
 
   // O rastro da mudança de cidade das contas de ONG aprovadas (H-11, ADR 0012).
