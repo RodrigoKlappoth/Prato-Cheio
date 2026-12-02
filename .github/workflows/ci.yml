@@ -26,8 +26,15 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
-      - name: Rodar os testes
-        run: npm test
+      # npm test roda os dois grupos de uma vez; aqui eles ficam em passos
+      # separados para o CI dizer qual dos dois quebrou.
+      - name: Testes de regras e rotas
+        run: npm run test:regras
+
+      # A tela roda no jsdom contra o servidor de verdade, numa porta local e
+      # com o PostgreSQL em memória: sem navegador e sem internet (ADR 0020).
+      - name: Testes da tela
+        run: npm run test:tela
 
       - name: Verificar se a aplicação sobe
         run: |

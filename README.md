@@ -23,6 +23,18 @@ Requisitos: **Node.js 22.13 ou superior** e um banco **PostgreSQL no Neon** (o p
 
 O `.env` fica só na sua máquina, porque o git ignora esse arquivo. Nunca coloque a senha real no `.env.example`, que vai para o repositório público.
 
+As outras variáveis do `.env.example` são opcionais na sua máquina:
+
+| Variável | Para quê | Sem ela |
+|---|---|---|
+| `EMAIL_API_KEY` | chave do [Resend](https://resend.com), para mandar e-mail de verdade ([ADR 0014](docs/adr/0014-recuperacao-de-senha-por-email.md)) | na sua máquina, cada e-mail vai para `emails.log` (o git ignora); na Vercel, o e-mail não sai e o log diz por quê |
+| `EMAIL_REMETENTE` | remetente dos e-mails; o Resend só aceita domínio verificado | `Prato Cheio <onboarding@resend.dev>`, que só entrega ao dono da conta do Resend |
+| `EMAIL_ARQUIVO` | onde gravar os e-mails sem serviço | `emails.log` |
+| `URL_DO_SITE` | endereço usado no link do e-mail de recuperação | na Vercel, o domínio de produção; na sua máquina, `http://localhost:3000` |
+| `CRON_SECRET` | chave da tarefa diária que a Vercel chama ([ADR 0016](docs/adr/0016-liberacao-automatica-do-aceite.md)) | `GET /api/tarefas/diaria` responde `503`. A liberação do aceite em 4 h não depende dela |
+
+**Para recuperar a senha na sua máquina**, sem serviço de e-mail: peça o link em *Esqueci minha senha* e copie-o da última linha do `emails.log`.
+
 **2. Rode:**
 
 ```bash
@@ -30,8 +42,11 @@ npm install          # instala e gera o cliente do Prisma
 npm run db:migrar    # cria ou atualiza as tabelas no Neon
 npm run coordenacao:criar -- "Marta" marta@pratocheio.org senha-segura SC "Joinville"
 npm start            # sobe em http://localhost:3000
-npm test             # roda os testes, sem usar o Neon
+npm test             # roda todos os testes, sem usar o Neon
+npm run test:regras  # só regras e rotas
+npm run test:tela    # só a tela (jsdom contra o servidor local, sem navegador)
 npm run dev          # sobe recarregando a cada alteração
+npm run tarefa:diaria   # libera aceites com mais de 4 h e limpa o que venceu (a Vercel roda 1x por dia)
 ```
 
 **Quem cria cada conta.** Doadores e ONGs criam a própria conta na tela, escolhendo *Sou doador* ou *Sou ONG* e informando **estado e cidade** numa lista ([ADR 0009](docs/adr/0009-estado-e-cidade-escolhidos-em-lista.md)). A conta de ONG nasce **pendente** e só aceita doações depois que a coordenação aprova ([ADR 0006](docs/adr/0006-cadastro-de-ong-com-aprovacao-da-cidade.md)) — por isso o comando acima, que cria uma conta de coordenação, é o único cadastro que precisa do terminal.
@@ -62,9 +77,9 @@ Os testes rodam num **PostgreSQL em memória** (PGlite), criado a partir das mes
 | 2 — Projeto | **PostgreSQL no Neon** | Prisma com migrations versionadas. A troca, prevista para a U3, foi antecipada porque o deploy na Vercel depende dela |
 | 3 — Construção | PostgreSQL no Neon | — |
 
-- **O modelo** das tabelas está em `prisma/schema.prisma`: usuários, sessões, doações e as mudanças de localidade das contas.
+- **O modelo** das tabelas está em `prisma/schema.prisma`: usuários, sessões, doações, as mudanças de localidade das contas e as revisões delas, os eventos da doação, os avisos, os links de recuperação de senha e os contadores de tentativa de login.
 - **Cada mudança** no modelo vira uma pasta em `prisma/migrations/` com o SQL, que entra no Pull Request junto com o código.
-- **Para mudar o modelo:** edite o `schema.prisma` e rode `npm run db:nova-migration -- nome-da-mudanca`. Faça isso com um branch de desenvolvimento do Neon no `.env`, nunca com o banco que a rede usa. Depois, `npm run db:migrar` aplica a mudança em cada banco.
+- **Para mudar o modelo:** edite o `schema.prisma` e rode `npm run db:nova-migration -- nome-da-mudanca`. Faça isso com um branch de desenvolvimento do Neon no `.env`, nunca com o banco que a rede usa. No Prisma 7 esse comando não regenera mais o cliente: rode `npx prisma generate` em seguida (ou `npm install`). Depois, `npm run db:migrar` aplica a mudança em cada banco.
 - **Para ver o que falta aplicar:** `npx prisma migrate status`.
 - **As consultas** ficam só em `src/repositorio.js`: as regras de negócio não sabem qual é o banco.
 
@@ -76,8 +91,13 @@ Os porquês estão nos ADRs [0005](docs/adr/0005-postgresql-no-lugar-do-sqlite.m
 src/server.js          entrypoint (npm start)
 src/app.js             página inicial, rotas da API e cookie da sessão
 src/doacoes.js         regras das doações: publicar, listar, aceitar, retirar e cancelar (RN-01 a RN-05)
-src/usuarios.js        regras de conta: cadastro, login, sessão, papéis, aprovação da ONG, correção da própria conta e o rastro da mudança de cidade (H-04 a H-06, H-09, H-11)
-src/regras.js          peças comuns: erro com status, id válido, campos obrigatórios e o dia de hoje em São Paulo
+src/usuarios.js        regras de conta: cadastro, login, sessão, papéis, aprovação da ONG, correção da própria conta, troca de e-mail e senha, recuperação de senha, o rastro da mudança de cidade, a revisão e a ida e volta (H-04 a H-06, H-09, H-11 a H-13, H-17 a H-19)
+src/tentativas.js      limite de tentativas de login (H-14)
+src/liberacao.js       liberação automática do aceite em 4 h (H-15)
+src/avisos.js          avisos dentro do sistema, com e-mail opcional (H-16, H-17)
+src/email.js           enviarEmail(): Resend, emails.log ou caixa de saída dos testes
+src/tarefas.js         a tarefa diária da Vercel
+src/regras.js          peças comuns: erro com status, login exigido, id válido, campos obrigatórios e o dia de hoje em São Paulo
 src/localidades.js     onde a rede atende: estados e cidades (RN-06)
 src/repositorio.js     acesso ao banco (Prisma Client)
 src/db.js              conexão com o PostgreSQL
@@ -88,8 +108,11 @@ scripts/criar-ong.js   cria conta de ONG já aprovada (npm run ong:criar)
 scripts/criar-coordenacao.js  cria a coordenação de uma cidade (npm run coordenacao:criar)
 scripts/criar-conta.js parte comum dos dois comandos acima
 scripts/semear.js      apaga e recria contas e doações para demonstração (npm run semear)
+scripts/tarefa-diaria.js  a tarefa diária pelo terminal (npm run tarefa:diaria)
 public/                interface para celular: index.html, estilo.css e tela.js
+vercel.json            região da função (gru1, São Paulo) e a tarefa diária
 tests/                 testes automatizados (PostgreSQL em memória)
+tests/tela/            testes da tela: jsdom rodando o tela.js contra o servidor local
 docs/analise.md        documento de análise   (Trabalho 1)
 docs/experimento-h1.md protocolo do experimento H1 (Trabalho 1)
 docs/projeto.md        documento de projeto   (Trabalho 2): resumo de todas as decisões
@@ -172,6 +195,15 @@ Ela nasceu das três coisas que mais nos custaram caro até agora: regra combina
 - **A conta é editável, e a doação guarda a cidade em que foi publicada** (H-09, RN-07, [ADR 0011](docs/adr/0011-conta-editavel-e-cidade-na-doacao.md)). Quem escolheu a cidade errada no cadastro corrige na própria tela, em **Conta**: era a primeira dívida registrada do [ADR 0009](docs/adr/0009-estado-e-cidade-escolhidos-em-lista.md), e até aqui a saída era criar outra conta ou alguém corrigir no banco. E-mail, senha, papel e situação **não** mudam por aí, e a cidade não muda com doação em circulação. A história derrubou uma premissa do ADR 0009: a doação **herdava** a cidade pela conta de quem publicou, e com a conta editável isso faria a doação da semana passada trocar de cidade hoje — agora ela guarda `estado` e `cidade` próprios, copiados no instante da publicação.
 - **O rastro da mudança de cidade** (H-11, RN-08, [ADR 0012](docs/adr/0012-rastro-da-mudanca-de-localidade.md)). Toda mudança de estado ou cidade de uma conta fica gravada — de onde, para onde e quando —, e a coordenação vê, na tela dela, as contas de ONG **aprovadas** que mudaram de cidade **depois** da aprovação, para manter a aprovação ou recusar a conta. Era a dívida que o [ADR 0011](docs/adr/0011-conta-editavel-e-cidade-na-doacao.md) registrou na própria entrega da conta editável: a aprovação é dada olhando uma cidade, e a conta podia passar a dizer outra sem deixar marca. Corrigir a cidade continua livre; o que mudou é que não é mais invisível.
 - **Definição de pronto do grupo**, [acima](#definição-de-pronto), escrita a partir do que nos custou caro nas duas primeiras unidades.
+- **Trocar o e-mail e a senha** em Minha conta, confirmando com a senha atual (H-12, [ADR 0013](docs/adr/0013-troca-de-email-e-senha-com-a-senha-atual.md)). Trocar a senha derruba as outras sessões.
+- **Recuperar a senha por e-mail** (H-13, [ADR 0014](docs/adr/0014-recuperacao-de-senha-por-email.md)): link de uso único, válido por 30 minutos, com o token guardado só como resumo. A resposta é a mesma exista a conta ou não. O sistema ganhou uma camada só para mandar e-mail, `enviarEmail()`.
+- **Limite de tentativas de login** (H-14, [ADR 0015](docs/adr/0015-limite-de-tentativas-de-login.md)): 5 erros em 15 minutos, pelo mesmo e-mail e IP, bloqueiam por 15 minutos, com `429` e a mesma mensagem para conta que existe ou não. O contador fica no banco, porque a função da Vercel não tem memória.
+- **O aceite sem retirada em 4 horas volta para a lista** (H-15, [ADR 0016](docs/adr/0016-liberacao-automatica-do-aceite.md)). Era a alternativa A da D2. A varredura acontece em toda leitura de doações, e uma tarefa diária da Vercel cobre o que ninguém lê. Cada liberação fica em `eventos_de_doacao`, e a ONG é avisada.
+- **A D3 está decidida: as ONGs da cidade são avisadas da doação nova** (H-16, [ADR 0017](docs/adr/0017-avisos-dentro-do-sistema.md)), por um aviso gravado no sistema, com contador no topo da tela, e por e-mail para quem marcar. Nenhuma das duas alternativas da tabela: a terceira serve também aos avisos sem doador por trás.
+- **A coordenação é avisada da mudança de cidade, revisa o alerta sem reaprovar e vê a ida e volta** (H-17 a H-19, [ADR 0018](docs/adr/0018-revisao-do-alerta-de-cidade-e-ida-e-volta.md)): "Está tudo bem" grava quem revisou e quando sem mexer na aprovação, e a ONG que saiu e voltou em até 30 dias aparece em **Foram e voltaram**.
+- **Os 295 municípios de Santa Catarina na lista** (H-20, [ADR 0019](docs/adr/0019-todas-as-cidades-de-santa-catarina.md)), com os nomes do IBGE; as 61 de antes foram conferidas letra por letra.
+- **Testes da tela** ([ADR 0020](docs/adr/0020-testes-da-tela-com-jsdom.md)): o `tela.js` roda no jsdom contra o servidor de verdade. O primeiro deles achou um defeito em produção — depois do aceite, o botão de confirmar a retirada só aparecia recarregando a página.
+- **A função da Vercel roda em São Paulo** (`gru1`, no `vercel.json`), a mesma região do banco ([ADR 0002](docs/adr/0002-hospedagem-na-vercel.md)).
 
 A fatia atravessa todas as camadas de propósito — é isso que faz dela um *walking skeleton*:
 
@@ -186,23 +218,35 @@ A fatia atravessa todas as camadas de propósito — é isso que faz dela um *wa
 | ONG retira ou devolve | botões **Confirmar retirada** e **Cancelar aceite** | `POST /api/doacoes/:id/retirar` e `/cancelar` | `confirmarRetirada` e `cancelarAceite` — só a ONG que aceitou (RN-05) | `registrarRetirada` grava `retirada_em`; `devolverParaDisponivel` apaga o aceite |
 | Cada um corrige a própria conta | tela **Minha conta** | `PATCH /api/eu` | `editarConta` — muda nome, estado e cidade; confere a cidade na lista, barra a troca com doação em circulação (RN-07) e grava a mudança de localidade (RN-08) | `atualizarConta` grava só esses três campos; `inserirMudancaDeLocalidade` grava de onde, para onde e quando |
 | Coordenação vê quem mudou de cidade | bloco **Mudaram de cidade**, na tela da coordenação | `GET /api/ongs/mudancas-de-cidade` | `listarOngsQueMudaramDeCidade` — ONG aprovada cuja cidade de hoje é diferente da cidade em que foi aprovada; uma linha por conta (RN-08) | `listarMudancasDeOngsAprovadas` — o rastro das contas de ONG aprovadas |
+| Cada um troca e-mail e senha | cartão **E-mail e senha**, em Minha conta | `PATCH /api/eu/acesso` | `trocarAcesso` — exige a senha atual (403 se errada), mesma política do cadastro, derruba as outras sessões | `atualizarAcesso`, `apagarSessoesDaConta` |
+| Quem esqueceu a senha cria outra | **Esqueci minha senha** e o link `/#redefinir=…` | `POST /api/senha/esqueci`, `POST /api/senha/redefinir` | `pedirRecuperacao` e `redefinirSenha` — mesma resposta com ou sem conta, token de uso único por 30 min | tabela `recuperacoes_de_senha`, só com o resumo do token |
+| Ninguém adivinha senha | mensagem de bloqueio no **Entrar** | `POST /api/login` | `src/tentativas.js` — 5 falhas em 15 min por e-mail e IP bloqueiam por 15 min (429) | tabela `limites_de_tentativa` |
+| Aceite esquecido volta para a lista | horário-limite no cartão da ONG | toda rota de doações; `GET /api/tarefas/diaria` | `liberarAceitesVencidos` — 4 h depois do aceite, idempotente | `liberarAceitesAceitosAte` grava em `eventos_de_doacao` |
+| As ONGs ficam sabendo | botão **Avisos** com contador, e o e-mail opcional em Minha conta | `GET /api/avisos`, `POST /api/avisos/lidos` | `src/avisos.js` — doação nova para as ONGs aprovadas da cidade; aceite liberado; mudança de cidade para a coordenação | tabela `avisos` |
+| A coordenação revisa e vê a ida e volta | **Está tudo bem** e o bloco **Foram e voltaram** | `POST /api/ongs/:id/revisar-mudanca`, `GET /api/ongs/idas-e-voltas` | `revisarMudancaDeCidade` e `listarOngsQueForamEVoltaram` — referência é a última entre aprovação e revisão; janela de 30 dias | tabela `revisoes_de_localidade` |
 | Cada um vê o que já passou | listas **Suas doações recentes** e **Suas doações aceitas** | `GET /api/doacoes/recentes` | `listarRecentes` — o doador vê o que publicou, a ONG o que aceitou | `listarPublicadasPor` e `listarAceitasPor` |
 
-Cada critério de aceite em `docs/analise.md` aponta para um teste com nome. São **96 testes**, todos passando: 8 em `tests/doacoes.test.js`, 12 em `tests/contas.test.js`, 13 em `tests/aprovacao.test.js`, 7 em `tests/prazo.test.js`, 14 em `tests/historico.test.js`, 9 em `tests/localidade.test.js`, 18 em `tests/conta.test.js`, 12 em `tests/rastro.test.js` e 3 em `tests/deploy.test.js`, que conferem o que a Vercel exige. **39 deles verificam que o sistema recusa algo:** erro de regra vira `400`, falta de login vira `401` e papel, conta ou cidade sem permissão vira `403`.
+Cada critério de aceite em `docs/analise.md` aponta para um teste com nome. São **183 testes**, todos passando — eram 96 no começo da última entrega:
+
+- **170 de regras e rotas** (`npm run test:regras`): 8 em `tests/doacoes.test.js`, 12 em `tests/contas.test.js`, 13 em `tests/aprovacao.test.js`, 7 em `tests/prazo.test.js`, 14 em `tests/historico.test.js`, 9 em `tests/localidade.test.js`, 18 em `tests/conta.test.js`, 12 em `tests/rastro.test.js`, 10 em `tests/acesso.test.js`, 9 em `tests/recuperacao.test.js`, 4 em `tests/email.test.js`, 9 em `tests/tentativas.test.js`, 11 em `tests/liberacao.test.js`, 9 em `tests/avisos.test.js`, 17 em `tests/coordenacao.test.js`, 4 em `tests/cidades.test.js` e 4 em `tests/deploy.test.js`, que conferem o que a Vercel exige.
+- **13 da tela** (`npm run test:tela`): 9 fluxos em `tests/tela/fluxos.test.js` e 4 em `tests/tela/funcoes.test.js`.
+
+**83 deles verificam que o sistema recusa algo:** erro de regra vira `400`, falta de login vira `401`, papel, conta, cidade ou senha atual sem permissão vira `403`, tentativa demais vira `429`, e a tarefa diária sem chave configurada vira `503`.
 
 **Falta (backlog):**
-- Trocar a região da função da Vercel para São Paulo (`gru1`), a mesma do banco. Hoje ela roda em Washington (`iad1`) ([ADR 0002](docs/adr/0002-hospedagem-na-vercel.md)).
-- Aviso às ONGs quando surge uma doação, depois de decidirmos a D3 de [`docs/decisoes-de-projeto.md`](docs/decisoes-de-projeto.md) — a última das três decisões da Unidade 2 em aberto.
-- **Liberação automática do aceite:** aceite sem retirada confirmada em 4 h volta para `disponivel`. Era a outra alternativa da D2 e depende de uma tarefa agendada, porque a função da Vercel só acorda quando chega requisição ([ADR 0008](docs/adr/0008-retirada-confirmada-e-cancelamento-do-aceite.md)).
+- **Configurar no painel da Vercel** o que o código já espera: `EMAIL_API_KEY` e `EMAIL_REMETENTE` (com um domínio verificado no Resend), `CRON_SECRET`, e conferir que a região da função ficou `gru1` depois do próximo deploy. Sem a chave de e-mail, a recuperação de senha responde normalmente e o e-mail não sai.
+- **Aplicar as 6 migrations novas no Neon** (`npm run db:migrar`) depois do merge.
 - **Executar o experimento H1** com 8 doadores reais. O requisito de publicar em 30 segundos ainda é uma suposição ([`docs/experimento-h1.md`](docs/experimento-h1.md)).
-- **Teste automatizado da tela.** Os 96 testes cobrem regras e rotas; `public/tela.js` é conferido à mão.
-- Recuperação de senha e limite de tentativas de login ([ADR 0003](docs/adr/0003-identificacao-por-email-e-senha.md)). Os dois são pré-requisitos para a rede atender outras cidades ([ADR 0006](docs/adr/0006-cadastro-de-ong-com-aprovacao-da-cidade.md)).
-- **Trocar o e-mail e a senha da conta.** A correção de conta (H-09) mexe em nome, estado e cidade; os dois outros campos continuam fora, e a senha depende da recuperação por e-mail acima ([ADR 0011](docs/adr/0011-conta-editavel-e-cidade-na-doacao.md)).
-- **Avisar a coordenação quando uma conta muda de cidade.** Hoje a mudança fica gravada e aparece na tela, mas ninguém é avisado: a coordenação precisa abrir a tela para ver. O aviso depende da decisão D3, a mesma que o aviso às ONGs espera ([ADR 0012](docs/adr/0012-rastro-da-mudanca-de-localidade.md)).
-- **Dizer "eu vi e está tudo bem" sem regravar a aprovação.** Resolver o alerta de mudança de cidade hoje é aprovar a conta de novo, e isso sobrescreve a data da aprovação original ([ADR 0012](docs/adr/0012-rastro-da-mudanca-de-localidade.md)).
-- **A conta que muda de cidade e volta não aparece no alerta.** O rastro guarda as duas mudanças, mas a lista da coordenação compara a cidade da aprovação com a de hoje, então a ida e volta passa batida. Está registrado como risco no [ADR 0012](docs/adr/0012-rastro-da-mudanca-de-localidade.md), com a alternativa pronta se virar caso real.
-- **Mais cidades em `src/localidades.js`.** A lista tem 61 das 295 cidades de SC, e crescer depende de um PR nosso.
+- **Avisar o e-mail antigo quando o e-mail da conta é trocado**, e confirmar o e-mail novo antes de valer ([ADR 0013](docs/adr/0013-troca-de-email-e-senha-com-a-senha-atual.md)).
+- **Mandar os e-mails fora da requisição.** Hoje o aviso por e-mail e a recuperação saem dentro do pedido: publicar fica mais lento com muitas ONGs marcando e-mail, e o tempo de resposta do "esqueci minha senha" ainda difere entre conta que existe e que não existe ([ADR 0014](docs/adr/0014-recuperacao-de-senha-por-email.md), [ADR 0017](docs/adr/0017-avisos-dentro-do-sistema.md)).
+- **Push no celular**, para a ONG que não abre o sistema nem marca e-mail (alternativa B da D3, [ADR 0017](docs/adr/0017-avisos-dentro-do-sistema.md)).
+- **Ligar a ida e volta às doações aceitas na outra cidade** — a lista diz que a conta saiu e voltou, não o que ela fez fora ([ADR 0018](docs/adr/0018-revisao-do-alerta-de-cidade-e-ida-e-volta.md)).
 - **Aprovação por cidade de volta**, quando a rede tiver pessoa de coordenação em mais de uma cidade ([ADR 0010](docs/adr/0010-aprovacao-central-da-conta-de-ong.md)).
+
+**Limitações conhecidas:**
+- O limite de tentativas é por e-mail **e** IP: quem tem muitos IPs ainda tenta muitas vezes ([ADR 0015](docs/adr/0015-limite-de-tentativas-de-login.md)).
+- A ONG que combinou buscar no dia seguinte perde o aceite depois de 4 horas, e a que buscou sem confirmar também ([ADR 0016](docs/adr/0016-liberacao-automatica-do-aceite.md)).
+- Os testes da tela não veem CSS nem layout; isso continua conferido à mão no celular ([ADR 0020](docs/adr/0020-testes-da-tela-com-jsdom.md)).
 
 Detalhes em "Fora do escopo" e "Riscos" de `docs/analise.md`.
 

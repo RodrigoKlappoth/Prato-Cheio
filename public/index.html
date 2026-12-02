@@ -28,6 +28,7 @@
       <div class="conta" id="conta" hidden>
         <span class="conta-papel" id="conta-papel"></span>
         <span class="conta-nome" id="conta-nome"></span>
+        <button type="button" class="botao-texto" id="ir-para-avisos" hidden>Avisos<span class="contador" id="avisos-contador" hidden></span></button>
         <button type="button" class="botao-texto" id="ir-para-minha-conta">Conta</button>
         <button type="button" class="botao-texto" id="sair">Sair</button>
       </div>
@@ -54,6 +55,31 @@
         <p class="erro" role="alert" hidden></p>
         <button type="submit" class="botao botao-cheio">Entrar</button>
         <button type="button" class="botao-texto trocar" id="ir-para-cadastro">Ainda não tenho conta</button>
+        <button type="button" class="botao-texto trocar" id="ir-para-esqueci">Esqueci minha senha</button>
+      </form>
+
+      <form class="cartao" id="form-esqueci" novalidate hidden>
+        <h2>Esqueci minha senha</h2>
+        <p class="dica">Digite o e-mail da conta. Mandamos para ele um link para criar uma senha nova.</p>
+        <label for="esqueci-email">E-mail</label>
+        <input id="esqueci-email" type="email" autocomplete="email" inputmode="email">
+        <p class="erro" role="alert" hidden></p>
+        <p class="sucesso" id="esqueci-enviado" role="status" hidden></p>
+        <button type="submit" class="botao botao-cheio">Mandar o link</button>
+        <button type="button" class="botao-texto trocar" id="voltar-do-esqueci">Voltar para entrar</button>
+      </form>
+
+      <form class="cartao" id="form-redefinir" novalidate hidden>
+        <h2>Criar senha nova</h2>
+        <label for="redefinir-senha">Senha nova</label>
+        <div class="campo-senha">
+          <input id="redefinir-senha" type="password" autocomplete="new-password" aria-describedby="dica-redefinir">
+          <button type="button" class="botao-texto" data-mostrar-senha="redefinir-senha" aria-pressed="false">Mostrar</button>
+        </div>
+        <p class="dica" id="dica-redefinir">Pelo menos 8 caracteres. Depois de salvar, todos os aparelhos vão pedir login de novo.</p>
+        <p class="erro" role="alert" hidden></p>
+        <button type="submit" class="botao botao-cheio">Salvar senha nova</button>
+        <button type="button" class="botao-texto trocar" id="voltar-do-redefinir">Voltar para entrar</button>
       </form>
 
       <form class="cartao" id="form-criar" novalidate hidden>
@@ -154,7 +180,7 @@
 
       <section class="bloco">
         <h2>Suas doações aceitas</h2>
-        <p class="apoio">Confirme a retirada quando buscar, ou cancele o aceite para devolver a doação à lista das outras ONGs.</p>
+        <p class="apoio">Confirme a retirada quando buscar, ou cancele o aceite para devolver a doação à lista das outras ONGs. Aceite sem retirada confirmada em 4 horas volta sozinho para a lista.</p>
         <ul class="comandas" id="lista-aceitas"></ul>
       </section>
     </section>
@@ -177,11 +203,46 @@
           </div>
         </div>
         <p class="dica" id="dica-minha-cidade">Você vê e publica as doações da cidade escolhida.</p>
-        <p class="dica">O e-mail e a senha da conta não mudam por aqui.</p>
+        <label class="opcao opcao-marcar" id="linha-avisos-por-email">
+          <input type="checkbox" id="minha-avisos-por-email">
+          <span class="opcao-texto">
+            <strong>Avisos também por e-mail</strong>
+            Os avisos sempre aparecem aqui no Prato Cheio. Marque para receber também no seu e-mail.
+          </span>
+        </label>
         <p class="erro" role="alert" hidden></p>
         <button type="submit" class="botao botao-cheio">Salvar</button>
         <button type="button" class="botao-texto trocar" id="voltar-da-minha-conta">Voltar</button>
       </form>
+
+      <form class="cartao separado" id="form-acesso" novalidate>
+        <h2>E-mail e senha</h2>
+        <label for="acesso-email">E-mail</label>
+        <input id="acesso-email" type="email" autocomplete="email" inputmode="email">
+        <label for="acesso-senha-nova">Senha nova</label>
+        <div class="campo-senha">
+          <input id="acesso-senha-nova" type="password" autocomplete="new-password" aria-describedby="dica-senha-nova">
+          <button type="button" class="botao-texto" data-mostrar-senha="acesso-senha-nova" aria-pressed="false">Mostrar</button>
+        </div>
+        <p class="dica" id="dica-senha-nova">Deixe em branco para manter a senha. Pelo menos 8 caracteres.</p>
+        <label for="acesso-senha-atual">Senha atual</label>
+        <div class="campo-senha">
+          <input id="acesso-senha-atual" type="password" autocomplete="current-password" aria-describedby="dica-senha-atual">
+          <button type="button" class="botao-texto" data-mostrar-senha="acesso-senha-atual" aria-pressed="false">Mostrar</button>
+        </div>
+        <p class="dica" id="dica-senha-atual">Para trocar o e-mail ou a senha, confirme a senha de agora.</p>
+        <p class="erro" role="alert" hidden></p>
+        <button type="submit" class="botao botao-cheio">Trocar e-mail ou senha</button>
+      </form>
+    </section>
+
+    <section id="tela-avisos" hidden>
+      <div class="titulo-com-acao">
+        <h1>Avisos</h1>
+        <button type="button" class="botao botao-contorno botao-pequeno" id="voltar-dos-avisos">Voltar</button>
+      </div>
+      <p class="apoio" id="contagem-avisos" aria-live="polite"></p>
+      <ul class="comandas" id="lista-avisos"></ul>
     </section>
 
     <section id="tela-coordenacao" hidden>
@@ -199,6 +260,15 @@
         </div>
         <p class="apoio" id="contagem-mudancas" aria-live="polite"></p>
         <ul class="comandas" id="mudancas"></ul>
+      </section>
+
+      <section class="bloco">
+        <div class="titulo-com-acao">
+          <h2>Foram e voltaram</h2>
+          <button type="button" class="botao botao-contorno botao-pequeno" id="atualizar-idas-e-voltas">Atualizar</button>
+        </div>
+        <p class="apoio">ONGs aprovadas que saíram da cidade e voltaram para ela em até 30 dias. Estão onde você aprovou, mas passaram por outro lugar.</p>
+        <ul class="comandas" id="idas-e-voltas"></ul>
       </section>
     </section>
   </main>

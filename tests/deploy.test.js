@@ -27,6 +27,16 @@ describe('o que a Vercel exige para rodar o sistema', () => {
     expect(importsDeArquivosTs()).toEqual([]);
   });
 
+  // A função roda em São Paulo, a mesma região do banco no Neon (ADR 0002).
+  // Em Washington, cada consulta atravessava o continente duas vezes.
+  it('a função roda em São Paulo (gru1), e a tarefa diária está agendada uma vez por dia', () => {
+    const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+
+    expect(vercel.regions).toEqual(['gru1']);
+    // O plano gratuito da Vercel recusa o deploy com cron de mais de uma vez por dia (ADR 0016).
+    expect(vercel.crons).toEqual([{ path: '/api/tarefas/diaria', schedule: '0 9 * * *' }]);
+  });
+
   it('o próprio app entrega a página inicial, porque na Vercel o endereço / é sempre do Express', async () => {
     // Na Vercel, os arquivos de public/ vão para a CDN e o express.static da função não os encontra.
     // O teste sobe o app numa pasta vazia para ficar igual.

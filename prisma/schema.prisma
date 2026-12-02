@@ -28,6 +28,13 @@ enum StatusDaDoacao {
   retirada
 }
 
+// O que aconteceu com a doação e não cabe no estado dela (ADR 0016). Quando o
+// aceite é liberado, a doação volta a disponivel e esquece a ONG; o evento é o
+// que lembra quem tinha aceitado, e quando.
+enum TipoDeEventoDaDoacao {
+  aceite_liberado
+}
+
 model Usuario {
   id              Int             @id @default(autoincrement())
   nome            String
@@ -37,6 +44,8 @@ model Usuario {
   estado          String
   cidade          String
   situacao        SituacaoDaConta @default(aprovada)
+  // Os avisos sempre ficam no sistema; o e-mail é escolha de cada conta (ADR 0017).
+  avisos_por_email Boolean        @default(false)
   avaliada_em     DateTime?
   avaliada_por_id Int?
   criado_em       DateTime        @default(now())
@@ -48,6 +57,11 @@ model Usuario {
   doacoes_doadas  Doacao[] @relation("DoacoesPublicadas")
   doacoes_aceitas Doacao[] @relation("DoacoesAceitas")
   mudancas        MudancaDeLocalidade[]
+  recuperacoes    RecuperacaoDeSenha[]
+  aceites_perdidos EventoDeDoacao[] @relation("AceitesPerdidos")
+  avisos           Aviso[]
+  revisoes         RevisaoDeLocalidade[] @relation("RevisoesDaConta")
+  revisoes_feitas  RevisaoDeLocalidade[] @relation("RevisoesFeitas")
 
   @@map("usuarios")
 }
@@ -83,7 +97,12 @@ model Doacao {
   ong_id        Int?
   publicada_por Usuario        @relation("DoacoesPublicadas", fields: [doador_id], references: [id])
   aceita_por    Usuario?       @relation("DoacoesAceitas", fields: [ong_id], references: [id])
+  eventos       EventoDeDoacao[]
+  avisos        Aviso[]
 
+  // A varredura da liberação automática procura aceite antigo em toda leitura
+  // de doações (ADR 0016): sem o índice, ela leria a tabela inteira.
+  @@index([status, aceita_em])
   @@map("doacoes")
 }
 
@@ -107,4 +126,95 @@ model MudancaDeLocalidade {
   conta Usuario @relation(fields: [conta_id], references: [id], onDelete: Cascade)
 
   @@map("mudancas_de_localidade")
+}
+
+// Pedido de recuperação de senha (ADR 0014). O token vai só no e-mail; aqui fica
+// o resumo dele (SHA-256), para que quem ler o banco não consiga usar o link.
+// usada_em marca o uso único; expira_em, a validade curta.
+model RecuperacaoDeSenha {
+  id         Int       @id @default(autoincrement())
+  conta_id   Int
+  token_hash String    @unique
+  criada_em  DateTime
+  expira_em  DateTime
+  usada_em   DateTime?
+
+  conta Usuario @relation(fields: [conta_id], references: [id], onDelete: Cascade)
+
+  @@index([conta_id])
+  @@map("recuperacoes_de_senha")
+}
+
+// Tentativas que falharam, por chave (ADR 0015). A chave do login é o e-mail
+// digitado e o IP de quem tentou, e existe para e-mail com ou sem conta: o
+// bloqueio não pode dizer se a conta existe. Fica no banco porque a função da
+// Vercel não guarda memória entre requisições (ADR 0002).
+model LimiteDeTentativas {
+  chave         String    @id
+  falhas        Int
+  janela_desde  DateTime
+  bloqueada_ate DateTime?
+
+  @@map("limites_de_tentativa")
+}
+
+// O histórico de eventos da doação (ADR 0016). Hoje grava a liberação automática
+// do aceite: a ONG que tinha aceitado, quando ela aceitou e quando o aceite
+// venceu. A doação em si volta a disponivel sem rastro do aceite, como no
+// cancelamento (RN-05); o rastro fica aqui.
+model EventoDeDoacao {
+  id          Int                  @id @default(autoincrement())
+  doacao_id   Int
+  tipo        TipoDeEventoDaDoacao
+  ong_id      Int?
+  aceita_em   DateTime?
+  ocorrido_em DateTime
+
+  doacao Doacao   @relation(fields: [doacao_id], references: [id], onDelete: Cascade)
+  ong    Usuario? @relation("AceitesPerdidos", fields: [ong_id], references: [id], onDelete: SetNull)
+
+  @@index([doacao_id])
+  @@index([ong_id])
+  @@map("eventos_de_doacao")
+}
+
+enum TipoDeAviso {
+  doacao_nova
+  aceite_liberado
+  mudanca_de_cidade
+}
+
+// O aviso dentro do sistema (decisão D3, ADR 0017). Cada conta tem a sua caixa:
+// uma linha por conta avisada, com o texto pronto, para que o aviso diga o que
+// dizia no momento em que foi dado, mesmo que a doação mude depois.
+model Aviso {
+  id        Int         @id @default(autoincrement())
+  conta_id  Int
+  tipo      TipoDeAviso
+  texto     String
+  doacao_id Int?
+  criado_em DateTime
+  lido_em   DateTime?
+
+  conta  Usuario @relation(fields: [conta_id], references: [id], onDelete: Cascade)
+  doacao Doacao? @relation(fields: [doacao_id], references: [id], onDelete: SetNull)
+
+  @@index([conta_id, lido_em])
+  @@map("avisos")
+}
+
+// "Eu vi a mudança de cidade e está tudo bem" (ADR 0018). Uma linha por
+// revisão, e não colunas na conta: a revisão seguinte não apaga a anterior, e a
+// aprovação da conta (avaliada_em) não é regravada para tirar um alerta.
+model RevisaoDeLocalidade {
+  id              Int      @id @default(autoincrement())
+  conta_id        Int
+  revisada_por_id Int?
+  revisada_em     DateTime
+
+  conta        Usuario  @relation("RevisoesDaConta", fields: [conta_id], references: [id], onDelete: Cascade)
+  revisada_por Usuario? @relation("RevisoesFeitas", fields: [revisada_por_id], references: [id], onDelete: SetNull)
+
+  @@index([conta_id])
+  @@map("revisoes_de_localidade")
 }

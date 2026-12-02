@@ -8,11 +8,14 @@
     "start": "node --env-file-if-exists=.env --no-warnings=ExperimentalWarning src/server.js",
     "dev": "node --env-file-if-exists=.env --no-warnings=ExperimentalWarning --watch src/server.js",
     "test": "vitest run",
+    "test:regras": "vitest run --exclude 'tests/tela/**'",
+    "test:tela": "vitest run tests/tela",
     "db:migrar": "prisma migrate deploy",
     "db:nova-migration": "prisma migrate dev --name",
     "ong:criar": "node --env-file-if-exists=.env --no-warnings=ExperimentalWarning scripts/criar-ong.js",
     "coordenacao:criar": "node --env-file-if-exists=.env --no-warnings=ExperimentalWarning scripts/criar-coordenacao.js",
     "semear": "node --env-file-if-exists=.env --no-warnings=ExperimentalWarning scripts/semear.js",
+    "tarefa:diaria": "node --env-file-if-exists=.env --no-warnings=ExperimentalWarning scripts/tarefa-diaria.js",
     "postinstall": "prisma generate"
   },
   "dependencies": {
@@ -22,6 +25,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.4.3",
+    "jsdom": "^25.0.1",
     "pglite-prisma-adapter": "^0.7.2",
     "prisma": "^7.10.0",
     "supertest": "^7.0.0",

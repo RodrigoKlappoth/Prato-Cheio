@@ -1,7 +1,7 @@
 # ADR 0012 — O rastro da mudança de localidade da conta
 
 - **Data:** 2026-11-12
-- **Status:** aceito e implementado (história H-11, regra RN-08)
+- **Status:** aceito e implementado (história H-11, regra RN-08). **Três consequências revisadas pelo [ADR 0018](0018-revisao-do-alerta-de-cidade-e-ida-e-volta.md)** em 2026-12-02 — a coordenação passou a ser avisada, a revisar o alerta sem reaprovar a conta e a ver a ida e volta numa lista própria. A decisão daqui continua inteira, e o CA-11.7 também.
 
 ## Contexto
 
