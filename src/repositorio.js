@@ -149,6 +149,45 @@ export async function apagarRecuperacoesVencidas(agora) {
   return count;
 }
 
+// Os avisos (ADR 0017).
+export async function listarOngsAprovadasDaCidade(estado, cidade) {
+  return banco().usuario.findMany({
+    where: { papel: 'ong', situacao: 'aprovada', estado, cidade },
+    select: { id: true, email: true, avisos_por_email: true },
+    orderBy: { id: 'asc' }
+  });
+}
+
+export async function inserirAvisos(avisos) {
+  await banco().aviso.createMany({
+    data: avisos.map(({ contaId, tipo, texto, doacaoId, criadoEm }) => ({
+      conta_id: contaId,
+      tipo,
+      texto,
+      doacao_id: doacaoId ?? null,
+      criado_em: criadoEm
+    }))
+  });
+}
+
+export async function listarAvisosDa(contaId, quantos) {
+  return banco().aviso.findMany({
+    where: { conta_id: contaId },
+    orderBy: [{ criado_em: 'desc' }, { id: 'desc' }],
+    take: quantos,
+    select: { id: true, tipo: true, texto: true, doacao_id: true, criado_em: true, lido_em: true }
+  });
+}
+
+export async function contarAvisosNaoLidos(contaId) {
+  return banco().aviso.count({ where: { conta_id: contaId, lido_em: null } });
+}
+
+export async function marcarAvisosComoLidos(contaId, agora) {
+  const { count } = await banco().aviso.updateMany({ where: { conta_id: contaId, lido_em: null }, data: { lido_em: agora } });
+  return count;
+}
+
 export async function inserirUsuario({ nome, email, senhaHash, papel, estado, cidade, situacao }) {
   return banco().usuario.create({
     data: { nome, email, senha_hash: senhaHash, papel, estado, cidade, situacao }
@@ -165,8 +204,8 @@ export async function buscarUsuarioPorId(id) {
 
 // Atualiza só o que a pessoa pode corrigir na própria conta (RN-07, ADR 0011):
 // e-mail, senha, papel e situação não entram nesta instrução.
-export async function atualizarConta({ id, nome, estado, cidade }) {
-  return banco().usuario.update({ where: { id }, data: { nome, estado, cidade } });
+export async function atualizarConta({ id, nome, estado, cidade, avisosPorEmail }) {
+  return banco().usuario.update({ where: { id }, data: { nome, estado, cidade, avisos_por_email: avisosPorEmail } });
 }
 
 // E-mail e senha mudam só por aqui, numa instrução separada da correção de nome

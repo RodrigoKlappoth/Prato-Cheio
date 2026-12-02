@@ -43,3 +43,14 @@ export function exigirCampos(dados, campos) {
     throw falha(`campos obrigatórios não preenchidos: ${faltando.join(', ')}`);
   }
 }
+
+// Mora aqui, e não em usuarios.js, porque as regras dos avisos também precisam
+// dela, e usuarios.js já depende dos avisos: com ela lá, os dois módulos se
+// importariam um ao outro. usuarios.js a reexporta, então quem já importava de
+// lá continua importando.
+export function exigirLogin(usuario) {
+  if (!usuario) {
+    throw falha('entre com seu e-mail e senha para continuar', 401);
+  }
+  return usuario;
+}

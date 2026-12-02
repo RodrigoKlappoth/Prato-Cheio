@@ -1,4 +1,5 @@
 import * as repo from './repositorio.js';
+import { avisarAceitesLiberados } from './avisos.js';
 
 // Liberação automática do aceite (ADR 0016, que revisa o ADR 0008). Aceite sem
 // retirada confirmada em 4 horas volta para disponivel, e a doação reaparece
@@ -22,5 +23,7 @@ export const PRAZO_PARA_RETIRAR = 4 * 60 * 60 * 1000;
 // veja um aceite vencido como se valesse.
 export async function liberarAceitesVencidos(agora = new Date()) {
   const limite = new Date(agora.getTime() - PRAZO_PARA_RETIRAR);
-  return repo.liberarAceitesAceitosAte(limite, agora);
+  const liberadas = await repo.liberarAceitesAceitosAte(limite, agora);
+  await avisarAceitesLiberados(liberadas, agora);
+  return liberadas;
 }

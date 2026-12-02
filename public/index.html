@@ -28,6 +28,7 @@
       <div class="conta" id="conta" hidden>
         <span class="conta-papel" id="conta-papel"></span>
         <span class="conta-nome" id="conta-nome"></span>
+        <button type="button" class="botao-texto" id="ir-para-avisos" hidden>Avisos<span class="contador" id="avisos-contador" hidden></span></button>
         <button type="button" class="botao-texto" id="ir-para-minha-conta">Conta</button>
         <button type="button" class="botao-texto" id="sair">Sair</button>
       </div>
@@ -202,6 +203,13 @@
           </div>
         </div>
         <p class="dica" id="dica-minha-cidade">Você vê e publica as doações da cidade escolhida.</p>
+        <label class="opcao opcao-marcar" id="linha-avisos-por-email">
+          <input type="checkbox" id="minha-avisos-por-email">
+          <span class="opcao-texto">
+            <strong>Avisos também por e-mail</strong>
+            Os avisos sempre aparecem aqui no Prato Cheio. Marque para receber também no seu e-mail.
+          </span>
+        </label>
         <p class="erro" role="alert" hidden></p>
         <button type="submit" class="botao botao-cheio">Salvar</button>
         <button type="button" class="botao-texto trocar" id="voltar-da-minha-conta">Voltar</button>
@@ -226,6 +234,15 @@
         <p class="erro" role="alert" hidden></p>
         <button type="submit" class="botao botao-cheio">Trocar e-mail ou senha</button>
       </form>
+    </section>
+
+    <section id="tela-avisos" hidden>
+      <div class="titulo-com-acao">
+        <h1>Avisos</h1>
+        <button type="button" class="botao botao-contorno botao-pequeno" id="voltar-dos-avisos">Voltar</button>
+      </div>
+      <p class="apoio" id="contagem-avisos" aria-live="polite"></p>
+      <ul class="comandas" id="lista-avisos"></ul>
     </section>
 
     <section id="tela-coordenacao" hidden>

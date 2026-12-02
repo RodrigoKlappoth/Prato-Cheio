@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import * as repo from './repositorio.js';
-import { falha, texto, identificador, exigirCampos, hojeNaRede } from './regras.js';
+import { falha, texto, identificador, exigirCampos, hojeNaRede, exigirLogin } from './regras.js';
 import { estadoAtendido, cidadeAtendida } from './localidades.js';
 import { enviarEmail, enderecoDoSite } from './email.js';
 import * as tentativas from './tentativas.js';
@@ -22,6 +22,13 @@ const PORQUE_A_CONTA_NAO_ACEITA = {
 
 function semSenha({ id, nome, email, papel, estado, cidade, situacao }) {
   return { id, nome, email, papel, estado, cidade, situacao };
+}
+
+// A conta da sessão leva também as escolhas da própria pessoa, que só ela vê
+// e muda em Minha conta (ADR 0017). O cadastro e o login respondem semSenha,
+// como sempre.
+function contaDaSessao(usuario) {
+  return { ...semSenha(usuario), avisos_por_email: usuario.avisos_por_email };
 }
 
 function senhaDigitada(valor) {
@@ -160,7 +167,8 @@ async function exigirNadaEmCirculacao(usuario, agora) {
 // cidade ficava preso — a saída era criar outra conta, ou alguém corrigir no
 // banco (história H-09, RN-07, ADR 0011).
 //
-// Muda nome, estado e cidade, e nada mais: e-mail e senha são a identificação
+// Muda nome, estado, cidade e a escolha dos avisos por e-mail (ADR 0017), e
+// nada mais: e-mail e senha são a identificação
 // (ADR 0003), o papel define o que a conta pode fazer e a situação é decisão da
 // coordenação (RN-04). Campo que não vem no pedido fica como está.
 export async function editarConta(usuario, dados = {}, agora = new Date()) {
@@ -174,12 +182,19 @@ export async function editarConta(usuario, dados = {}, agora = new Date()) {
     cidade: dados.cidade ?? usuario.cidade
   });
 
+  // A escolha de receber os avisos também por e-mail (ADR 0017) é da própria
+  // conta, como o nome. Só true ou false: "sim" no corpo não liga nada.
+  const avisosPorEmail = dados.avisos_por_email ?? usuario.avisos_por_email;
+  if (typeof avisosPorEmail !== 'boolean') {
+    throw falha('avisos_por_email precisa ser verdadeiro ou falso');
+  }
+
   const mudouDeLocalidade = estado !== usuario.estado || cidade !== usuario.cidade;
   if (mudouDeLocalidade) {
     await exigirNadaEmCirculacao(usuario, agora);
   }
 
-  const conta = semSenha(await repo.atualizarConta({ id: usuario.id, nome, estado, cidade }));
+  const conta = contaDaSessao(await repo.atualizarConta({ id: usuario.id, nome, estado, cidade, avisosPorEmail }));
 
   // A mudança de localidade fica gravada: de onde, para onde e quando (RN-08,
   // ADR 0012). Só a de localidade: gravar a correção de nome, ou o pedido que
@@ -363,15 +378,10 @@ export async function sair(token) {
 export async function pelaSessao(token, agora = new Date()) {
   if (!token) return undefined;
   const usuario = await repo.buscarUsuarioPelaSessao(token, agora);
-  return usuario ? semSenha(usuario) : undefined;
+  return usuario ? contaDaSessao(usuario) : undefined;
 }
 
-export function exigirLogin(usuario) {
-  if (!usuario) {
-    throw falha('entre com seu e-mail e senha para continuar', 401);
-  }
-  return usuario;
-}
+export { exigirLogin };
 
 export function exigirPapel(usuario, papel, mensagem) {
   exigirLogin(usuario);

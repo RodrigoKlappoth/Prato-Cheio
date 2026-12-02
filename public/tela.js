@@ -6,7 +6,8 @@ const TELAS = [
   'tela-doador',
   'tela-ong',
   'tela-coordenacao',
-  'tela-minha-conta'
+  'tela-minha-conta',
+  'tela-avisos'
 ];
 
 const TELA_DO_PAPEL = { doador: 'tela-doador', ong: 'tela-ong', coordenacao: 'tela-coordenacao' };
@@ -208,6 +209,9 @@ function entrouComo(usuario) {
   $('conta-nome').textContent = usuario.nome;
   $('conta-papel').textContent = PAPEL_NA_TELA[usuario.papel];
   $('conta').hidden = false;
+  // O doador não recebe aviso nenhum hoje: o botão só apareceria vazio.
+  $('ir-para-avisos').hidden = !RECEBE_AVISOS(usuario);
+  carregarContagemDeAvisos();
 
   if (usuario.papel === 'coordenacao') {
     mostrarTela('tela-coordenacao');
@@ -352,6 +356,76 @@ $('sair').addEventListener('click', async () => {
   mostrarEntrada();
 });
 
+// Os avisos (decisão D3, ADR 0017). Ficam gravados no servidor, e a tela
+// confere o contador ao entrar, ao voltar para a aba e a cada minuto.
+const RECEBE_AVISOS = (usuario) => usuario?.papel === 'ong' || usuario?.papel === 'coordenacao';
+const INTERVALO_DOS_AVISOS = 60 * 1000;
+
+function mostrarContador(naoLidos) {
+  const contador = $('avisos-contador');
+  contador.textContent = String(naoLidos);
+  contador.hidden = naoLidos === 0;
+  $('ir-para-avisos').setAttribute(
+    'aria-label',
+    naoLidos === 0 ? 'Avisos' : `Avisos, ${naoLidos} ${naoLidos === 1 ? 'não lido' : 'não lidos'}`
+  );
+}
+
+async function carregarContagemDeAvisos() {
+  if (!RECEBE_AVISOS(usuarioAtual)) return;
+  const { ok, dados } = await chamarApi('/api/avisos');
+  if (ok) mostrarContador(dados.nao_lidos);
+}
+
+function momentoLegivel(momento) {
+  const data = new Date(momento);
+  return data.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'America/Sao_Paulo'
+  });
+}
+
+function cartaoDoAviso(aviso, ordem) {
+  const cartao = elemento('li', `comanda comanda-historico${aviso.lido_em ? '' : ' nao-lido'}`);
+  cartao.style.setProperty('--ordem', ordem);
+  const quando = elemento('p', 'comanda-prazo', momentoLegivel(aviso.criado_em));
+  if (!aviso.lido_em) quando.append(elemento('span', 'comanda-numero', 'novo'));
+  cartao.append(quando, elemento('p', 'aviso-texto', aviso.texto));
+  return cartao;
+}
+
+async function abrirAvisos() {
+  mostrarTela('tela-avisos');
+  const { ok, status, dados } = await chamarApi('/api/avisos');
+  if (status === 401) return sessaoEncerrada();
+  if (!ok) return avisar(dados.erro, 'erro');
+  $('contagem-avisos').textContent = dados.nao_lidos === 0
+    ? ''
+    : `${dados.nao_lidos} ${dados.nao_lidos === 1 ? 'aviso novo' : 'avisos novos'}.`;
+  $('lista-avisos').replaceChildren(
+    ...(dados.avisos.length
+      ? dados.avisos.map(cartaoDoAviso)
+      : [cartaoVazio('Nenhum aviso por enquanto.', 'Quando surgir uma doação na sua cidade, ou algo precisar da sua atenção, aparece aqui.')])
+  );
+  // Abrir a caixa é ler: os novos continuam destacados nesta visita, e o
+  // contador do topo zera.
+  if (dados.nao_lidos > 0) {
+    await chamarApi('/api/avisos/lidos', { metodo: 'POST' });
+    mostrarContador(0);
+  }
+}
+
+$('ir-para-avisos').addEventListener('click', abrirAvisos);
+
+$('voltar-dos-avisos').addEventListener('click', () => entrouComo(usuarioAtual));
+
+setInterval(() => {
+  if (document.visibilityState === 'visible') carregarContagemDeAvisos();
+}, INTERVALO_DOS_AVISOS);
+
 // Corrigir a conta é a saída de quem escolheu a cidade errada no cadastro
 // (H-09). Os dois boxes já vêm preenchidos com o que está gravado, para a
 // correção ser uma escolha e não um preenchimento do zero.
@@ -364,6 +438,8 @@ function abrirMinhaConta() {
   mostrarCidadesDoEstado('minha');
   $('minha-cidade').value = usuarioAtual.cidade;
   $('dica-minha-cidade').hidden = usuarioAtual.papel === 'coordenacao';
+  $('linha-avisos-por-email').hidden = !RECEBE_AVISOS(usuarioAtual);
+  $('minha-avisos-por-email').checked = Boolean(usuarioAtual.avisos_por_email);
   $('form-acesso').reset();
   mostrarErro($('form-acesso'), '');
   $('acesso-email').value = usuarioAtual.email;
@@ -385,7 +461,8 @@ $('form-minha-conta').addEventListener('submit', (evento) => {
       corpo: {
         nome: $('minha-nome').value,
         estado: $('minha-estado').value,
-        cidade: $('minha-cidade').value
+        cidade: $('minha-cidade').value,
+        ...(RECEBE_AVISOS(usuarioAtual) ? { avisos_por_email: $('minha-avisos-por-email').checked } : {})
       }
     });
     if (status === 401) return sessaoEncerrada();
@@ -799,6 +876,7 @@ $('atualizar-minhas').addEventListener('click', carregarRecentes);
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
+  carregarContagemDeAvisos();
   if (!$('tela-ong').hidden) {
     carregarDoacoes();
     carregarRecentes();

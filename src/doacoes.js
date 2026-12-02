@@ -2,6 +2,7 @@ import * as repo from './repositorio.js';
 import { falha, texto, identificador, exigirCampos, hojeNaRede, diaValido } from './regras.js';
 import { exigirLogin, exigirPapel, exigirOngAprovada } from './usuarios.js';
 import { liberarAceitesVencidos } from './liberacao.js';
+import { avisarDoacaoNova } from './avisos.js';
 
 const CAMPOS_OBRIGATORIOS = ['tipo', 'quantidade', 'validade'];
 
@@ -40,12 +41,17 @@ export async function criarDoacao(usuario, dados = {}, agora = new Date()) {
   // A doação nasce com a localidade de quem publicou, copiada agora (ADR 0011).
   // A cópia é o que mantém a doação na cidade em que a comida está, mesmo que o
   // doador corrija a cidade da conta depois (RN-07).
-  return repo.inserir({
+  const publicada = await repo.inserir({
     ...doacao,
     doadorId: usuario.id,
     estado: usuario.estado,
     cidade: usuario.cidade
   });
+
+  // As ONGs da cidade ficam sabendo sem depender de o doador avisar no grupo
+  // (decisão D3, ADR 0017).
+  await avisarDoacaoNova(publicada, usuario, agora);
+  return publicada;
 }
 
 // A ONG vê as doações da cidade dela, e nada mais (RN-06, ADR 0009): voluntário

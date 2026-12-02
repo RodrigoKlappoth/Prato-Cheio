@@ -277,6 +277,27 @@ input:focus { outline: none; border-color: var(--folha); box-shadow: 0 0 0 4px r
   font-weight: 700;
 }
 
+/* O número de avisos não lidos, ao lado do botão Avisos do topo (ADR 0017). */
+.contador {
+  display: inline-block;
+  min-width: 1.45em;
+  margin-left: 0.3rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--tomate);
+  color: #fff;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.opcao-marcar { margin-top: 0.9rem; }
+
+/* Aviso ainda não lido: a mesma comanda, com a margem em tomate. */
+.comanda.nao-lido { box-shadow: inset 4px 0 0 var(--tomate), var(--sombra); }
+
+.aviso-texto { margin: 0.35rem 0 0; font-size: 1.05rem; }
+
 .botao {
   display: inline-flex;
   align-items: center;

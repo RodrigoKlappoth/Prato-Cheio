@@ -4,6 +4,7 @@ import * as doacoes from './doacoes.js';
 import * as usuarios from './usuarios.js';
 import { localidades } from './localidades.js';
 import * as tarefas from './tarefas.js';
+import * as avisos from './avisos.js';
 
 const COOKIE_DA_SESSAO = 'sessao';
 const PAGINA_INICIAL = fileURLToPath(new URL('../public/index.html', import.meta.url));
@@ -108,6 +109,11 @@ export function criarApp() {
   // senha atual (ADR 0013). A sessão de quem pediu é passada para sobreviver à
   // troca de senha, que encerra as outras.
   app.patch('/api/eu/acesso', responder((req) => usuarios.trocarAcesso(req.usuario, req.body, lerSessao(req))));
+
+  // A caixa de avisos da conta (decisão D3, ADR 0017).
+  app.get('/api/avisos', responder((req) => avisos.listarAvisos(req.usuario)));
+
+  app.post('/api/avisos/lidos', responder((req) => avisos.marcarAvisosComoLidos(req.usuario)));
 
   app.get('/api/ongs/pendentes', responder((req) => usuarios.listarOngsPendentes(req.usuario)));
 

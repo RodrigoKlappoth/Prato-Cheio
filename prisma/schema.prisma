@@ -44,6 +44,8 @@ model Usuario {
   estado          String
   cidade          String
   situacao        SituacaoDaConta @default(aprovada)
+  // Os avisos sempre ficam no sistema; o e-mail é escolha de cada conta (ADR 0017).
+  avisos_por_email Boolean        @default(false)
   avaliada_em     DateTime?
   avaliada_por_id Int?
   criado_em       DateTime        @default(now())
@@ -57,6 +59,7 @@ model Usuario {
   mudancas        MudancaDeLocalidade[]
   recuperacoes    RecuperacaoDeSenha[]
   aceites_perdidos EventoDeDoacao[] @relation("AceitesPerdidos")
+  avisos           Aviso[]
 
   @@map("usuarios")
 }
@@ -93,6 +96,7 @@ model Doacao {
   publicada_por Usuario        @relation("DoacoesPublicadas", fields: [doador_id], references: [id])
   aceita_por    Usuario?       @relation("DoacoesAceitas", fields: [ong_id], references: [id])
   eventos       EventoDeDoacao[]
+  avisos        Aviso[]
 
   // A varredura da liberação automática procura aceite antigo em toda leitura
   // de doações (ADR 0016): sem o índice, ela leria a tabela inteira.
@@ -170,4 +174,28 @@ model EventoDeDoacao {
   @@index([doacao_id])
   @@index([ong_id])
   @@map("eventos_de_doacao")
+}
+
+enum TipoDeAviso {
+  doacao_nova
+  aceite_liberado
+}
+
+// O aviso dentro do sistema (decisão D3, ADR 0017). Cada conta tem a sua caixa:
+// uma linha por conta avisada, com o texto pronto, para que o aviso diga o que
+// dizia no momento em que foi dado, mesmo que a doação mude depois.
+model Aviso {
+  id        Int         @id @default(autoincrement())
+  conta_id  Int
+  tipo      TipoDeAviso
+  texto     String
+  doacao_id Int?
+  criado_em DateTime
+  lido_em   DateTime?
+
+  conta  Usuario @relation(fields: [conta_id], references: [id], onDelete: Cascade)
+  doacao Doacao? @relation(fields: [doacao_id], references: [id], onDelete: SetNull)
+
+  @@index([conta_id, lido_em])
+  @@map("avisos")
 }
