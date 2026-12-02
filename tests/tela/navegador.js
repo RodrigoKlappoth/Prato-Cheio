@@ -22,6 +22,11 @@ export async function abrirAba(enderecoDoServidor, { fragmento = '' } = {}) {
   });
   const { window } = dom;
   const cookies = new Map();
+  // Pedidos da tela ainda no ar. Fechar a aba espera por eles: o teste
+  // seguinte limpa o banco, e um pedido atrasado voltaria 401 e mexeria numa
+  // página que já fechou.
+  const noAr = new Set();
+  let fechada = false;
 
   // A tela só lê "prefers-reduced-motion": dizer que sim tira as esperas das
   // animações, e o teste não precisa dormir 900 ms a cada aceite.
@@ -36,7 +41,16 @@ export async function abrirAba(enderecoDoServidor, { fragmento = '' } = {}) {
     }
   });
 
-  window.fetch = async (caminho, opcoes = {}) => {
+  window.fetch = (caminho, opcoes) => {
+    // Aba fechada: o pedido nunca responde, como numa aba de verdade.
+    if (fechada) return new Promise(() => {});
+    const pedido = buscar(caminho, opcoes);
+    noAr.add(pedido);
+    pedido.finally(() => noAr.delete(pedido)).catch(() => {});
+    return pedido;
+  };
+
+  async function buscar(caminho, opcoes = {}) {
     const cookie = [...cookies].map(([nome, valor]) => `${nome}=${valor}`).join('; ');
     const resposta = await fetch(new URL(caminho, enderecoDoServidor), {
       ...opcoes,
@@ -50,16 +64,24 @@ export async function abrirAba(enderecoDoServidor, { fragmento = '' } = {}) {
       else cookies.set(nome.trim(), valor.join('='));
     }
     return resposta;
-  };
+  }
 
   window.eval(TELA);
-  const aba = criarControles(window);
+  const aba = criarControles(window, async () => {
+    fechada = true;
+    while (noAr.size) {
+      await Promise.allSettled([...noAr]);
+      // deixa a tela terminar de tratar a resposta antes de a janela sumir
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    window.close();
+  });
   // A tela começa em "Carregando…" e decide sozinha para onde ir.
   await aba.esperar(() => window.document.getElementById('tela-carregando').hidden);
   return aba;
 }
 
-function criarControles(window) {
+function criarControles(window, fecharAba) {
   const { document } = window;
   const $ = (id) => {
     const el = document.getElementById(id);
@@ -137,7 +159,7 @@ function criarControles(window) {
     },
 
     fechar() {
-      window.close();
+      return fecharAba();
     }
   };
 }

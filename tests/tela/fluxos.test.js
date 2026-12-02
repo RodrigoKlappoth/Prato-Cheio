@@ -28,8 +28,8 @@ beforeEach(async () => {
   caixaDeSaida.length = 0;
 });
 
-afterEach(() => {
-  while (abas.length) abas.pop().fechar();
+afterEach(async () => {
+  while (abas.length) await abas.pop().fechar();
 });
 
 afterAll(async () => {

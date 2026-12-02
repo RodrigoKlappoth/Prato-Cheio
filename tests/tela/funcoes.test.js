@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  aba.fechar();
+  await aba.fechar();
   await new Promise((resolve) => servidor.close(resolve));
   await fecharBancoEmMemoria();
 });
