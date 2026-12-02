@@ -1,7 +1,7 @@
 # ADR 0009 — Toda conta tem estado e cidade, escolhidos numa lista
 
 - **Data:** 2026-10-27
-- **Status:** aceito e implementado (história H-08, regra RN-06), com **duas regras substituídas** pelo [ADR 0011](0011-conta-editavel-e-cidade-na-doacao.md) em 2026-11-11
+- **Status:** aceito e implementado (história H-08, regra RN-06), com **duas regras substituídas** pelo [ADR 0011](0011-conta-editavel-e-cidade-na-doacao.md) em 2026-11-11 **Revisado pelo [ADR 0019](0019-todas-as-cidades-de-santa-catarina.md)** em 2026-12-02: a lista deixou de ser curada e passou a ter os 295 municípios de SC. A premissa que caiu foi "oferecer cidade sem doador nem ONG só produz conta inútil" — a primeira conta é o que leva a rede à cidade.
 
 > **Revisão de 2026-11-11 ([ADR 0011](0011-conta-editavel-e-cidade-na-doacao.md)).** Duas coisas que estão escritas abaixo deixaram de valer, e ficam aqui como estavam:
 >
