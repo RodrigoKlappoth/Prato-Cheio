@@ -710,10 +710,28 @@ const HISTORICO = {
   }
 };
 
+// O aceite sem retirada confirmada volta para a lista 4 horas depois (ADR 0016).
+// A regra é do servidor; a tela só mostra o horário, para a ONG não ser pega de
+// surpresa. O horário é o de São Paulo, o mesmo fuso do prazo de retirada.
+const PRAZO_PARA_RETIRAR = 4 * 60 * 60 * 1000;
+
+function horaNaRede(momento) {
+  return new Date(momento).toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'America/Sao_Paulo'
+  });
+}
+
 function estadoDaDoacao(doacao) {
   if (doacao.status === 'disponivel') return 'Esperando uma ONG';
   const quem = usuarioAtual.papel === 'doador' ? doacao.ong : 'você';
-  return doacao.status === 'retirada' ? `Retirada por ${quem}` : `Aceita por ${quem}`;
+  if (doacao.status === 'retirada') return `Retirada por ${quem}`;
+  if (usuarioAtual.papel === 'ong' && doacao.aceita_em) {
+    const limite = horaNaRede(Date.parse(doacao.aceita_em) + PRAZO_PARA_RETIRAR);
+    return `Aceita por você · confirme a retirada até ${limite}, ou ela volta para a lista`;
+  }
+  return `Aceita por ${quem}`;
 }
 
 function cartaoDoHistorico(doacao, ordem) {

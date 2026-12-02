@@ -28,6 +28,13 @@ enum StatusDaDoacao {
   retirada
 }
 
+// O que aconteceu com a doação e não cabe no estado dela (ADR 0016). Quando o
+// aceite é liberado, a doação volta a disponivel e esquece a ONG; o evento é o
+// que lembra quem tinha aceitado, e quando.
+enum TipoDeEventoDaDoacao {
+  aceite_liberado
+}
+
 model Usuario {
   id              Int             @id @default(autoincrement())
   nome            String
@@ -49,6 +56,7 @@ model Usuario {
   doacoes_aceitas Doacao[] @relation("DoacoesAceitas")
   mudancas        MudancaDeLocalidade[]
   recuperacoes    RecuperacaoDeSenha[]
+  aceites_perdidos EventoDeDoacao[] @relation("AceitesPerdidos")
 
   @@map("usuarios")
 }
@@ -84,7 +92,11 @@ model Doacao {
   ong_id        Int?
   publicada_por Usuario        @relation("DoacoesPublicadas", fields: [doador_id], references: [id])
   aceita_por    Usuario?       @relation("DoacoesAceitas", fields: [ong_id], references: [id])
+  eventos       EventoDeDoacao[]
 
+  // A varredura da liberação automática procura aceite antigo em toda leitura
+  // de doações (ADR 0016): sem o índice, ela leria a tabela inteira.
+  @@index([status, aceita_em])
   @@map("doacoes")
 }
 
@@ -138,4 +150,24 @@ model LimiteDeTentativas {
   bloqueada_ate DateTime?
 
   @@map("limites_de_tentativa")
+}
+
+// O histórico de eventos da doação (ADR 0016). Hoje grava a liberação automática
+// do aceite: a ONG que tinha aceitado, quando ela aceitou e quando o aceite
+// venceu. A doação em si volta a disponivel sem rastro do aceite, como no
+// cancelamento (RN-05); o rastro fica aqui.
+model EventoDeDoacao {
+  id          Int                  @id @default(autoincrement())
+  doacao_id   Int
+  tipo        TipoDeEventoDaDoacao
+  ong_id      Int?
+  aceita_em   DateTime?
+  ocorrido_em DateTime
+
+  doacao Doacao   @relation(fields: [doacao_id], references: [id], onDelete: Cascade)
+  ong    Usuario? @relation("AceitesPerdidos", fields: [ong_id], references: [id], onDelete: SetNull)
+
+  @@index([doacao_id])
+  @@index([ong_id])
+  @@map("eventos_de_doacao")
 }

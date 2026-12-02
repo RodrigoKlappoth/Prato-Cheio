@@ -92,6 +92,63 @@ export async function devolverParaDisponivel(id) {
   });
 }
 
+// A liberação automática (ADR 0016). Cada aceite é liberado numa transação com
+// o registro do evento, e a escrita só acontece se a doação ainda está com o
+// mesmo aceite que foi lido: se a ONG confirmou a retirada, cancelou, ou outra
+// varredura chegou antes, o count é 0 e nada é registrado.
+export async function liberarAceitesAceitosAte(limite, agora) {
+  const vencidas = await banco().doacao.findMany({
+    where: { status: 'aceita', aceita_em: { lte: limite } },
+    select: { id: true, tipo: true, quantidade: true, ong_id: true, ong: true, aceita_em: true },
+    orderBy: { id: 'asc' }
+  });
+
+  const liberadas = [];
+  for (const doacao of vencidas) {
+    const liberou = await banco().$transaction(async (tx) => {
+      const { count } = await tx.doacao.updateMany({
+        where: { id: doacao.id, status: 'aceita', aceita_em: doacao.aceita_em },
+        data: { status: 'disponivel', ong: null, ong_id: null, aceita_em: null }
+      });
+      if (count !== 1) return false;
+      await tx.eventoDeDoacao.create({
+        data: {
+          doacao_id: doacao.id,
+          tipo: 'aceite_liberado',
+          ong_id: doacao.ong_id,
+          aceita_em: doacao.aceita_em,
+          ocorrido_em: agora
+        }
+      });
+      return true;
+    });
+    if (liberou) liberadas.push(doacao);
+  }
+  return liberadas;
+}
+
+export async function aceiteLiberadoDe(doacaoId, ongId) {
+  return banco().eventoDeDoacao.findFirst({
+    where: { doacao_id: doacaoId, ong_id: ongId, tipo: 'aceite_liberado' },
+    orderBy: { id: 'desc' }
+  });
+}
+
+export async function listarEventosDaDoacao(doacaoId) {
+  return banco().eventoDeDoacao.findMany({ where: { doacao_id: doacaoId }, orderBy: { id: 'asc' } });
+}
+
+// Limpeza da tarefa diária: o que já venceu e não serve para mais nada.
+export async function apagarSessoesVencidas(agora) {
+  const { count } = await banco().sessao.deleteMany({ where: { expira_em: { lte: agora } } });
+  return count;
+}
+
+export async function apagarRecuperacoesVencidas(agora) {
+  const { count } = await banco().recuperacaoDeSenha.deleteMany({ where: { expira_em: { lte: agora } } });
+  return count;
+}
+
 export async function inserirUsuario({ nome, email, senhaHash, papel, estado, cidade, situacao }) {
   return banco().usuario.create({
     data: { nome, email, senha_hash: senhaHash, papel, estado, cidade, situacao }

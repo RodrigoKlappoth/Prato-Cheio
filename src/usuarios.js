@@ -5,6 +5,7 @@ import { falha, texto, identificador, exigirCampos, hojeNaRede } from './regras.
 import { estadoAtendido, cidadeAtendida } from './localidades.js';
 import { enviarEmail, enderecoDoSite } from './email.js';
 import * as tentativas from './tentativas.js';
+import { liberarAceitesVencidos } from './liberacao.js';
 
 const derivarChave = promisify(scrypt);
 
@@ -140,6 +141,8 @@ export async function cadastrarCoordenacao(dados = {}) {
 // ou aceita e não retirada. Doação com prazo vencido já saiu da lista (RN-03) e
 // não prende ninguém.
 async function exigirNadaEmCirculacao(usuario, agora) {
+  // Aceite com mais de 4 horas já não está em circulação: foi liberado (ADR 0016).
+  await liberarAceitesVencidos(agora);
   if (usuario.papel === 'doador' && (await repo.contarEmCirculacaoDoDoador(usuario.id, hojeNaRede(agora))) > 0) {
     throw falha(
       `você tem doação em circulação em ${usuario.cidade}. Espere a ONG retirar, ou o prazo vencer, antes de mudar de cidade`

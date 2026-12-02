@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import * as doacoes from './doacoes.js';
 import * as usuarios from './usuarios.js';
 import { localidades } from './localidades.js';
+import * as tarefas from './tarefas.js';
 
 const COOKIE_DA_SESSAO = 'sessao';
 const PAGINA_INICIAL = fileURLToPath(new URL('../public/index.html', import.meta.url));
@@ -56,6 +57,13 @@ export function criarApp() {
   // Onde a rede atende. Sem login, porque a tela precisa montar os dois boxes
   // do cadastro antes de existir conta (ADR 0009).
   app.get('/api/localidades', (req, res) => res.json(localidades()));
+
+  // A tarefa agendada da Vercel (vercel.json, ADR 0016): libera os aceites com
+  // mais de 4 horas e limpa o que venceu. A Vercel chama com GET.
+  app.get('/api/tarefas/diaria', responder((req) => {
+    tarefas.exigirChaveDaTarefa(req.headers.authorization);
+    return tarefas.rodarTarefaDiaria();
+  }));
 
   app.use('/api', async (req, res, next) => {
     try {
