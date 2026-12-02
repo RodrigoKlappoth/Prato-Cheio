@@ -706,14 +706,15 @@ function atualizarContagemDeMudancas() {
 function semMudancas() {
   return cartaoVazio(
     'Nenhuma conta mudou de cidade depois de aprovada.',
-    'Se uma ONG aprovada corrigir o estado ou a cidade, ela aparece aqui para você decidir.'
+    'Se uma ONG aprovada corrigir o estado ou a cidade, ela aparece aqui para você revisar.'
   );
 }
 
 // O alerta da RN-08: a coordenação aprovou uma conta que dizia ser de uma
-// cidade, e ela passou a dizer outra (ADR 0012). As duas saídas são as mesmas
-// duas da fila de pedidos — manter a aprovação ou recusar a conta —, e por isso
-// o cartão é o mesmo, com o de-onde-para-onde no lugar da cidade única.
+// cidade, e ela passou a dizer outra (ADR 0012). As duas saídas são "está tudo
+// bem", que registra a revisão sem regravar a aprovação (ADR 0018), e recusar a
+// conta. O cartão é o da fila de pedidos, com o de-onde-para-onde no lugar da
+// cidade única.
 function cartaoDaMudanca(conta, ordem) {
   const cartao = elemento('li', 'comanda');
   cartao.style.setProperty('--ordem', ordem);
@@ -721,15 +722,15 @@ function cartaoDaMudanca(conta, ordem) {
   const quando = elemento('p', 'comanda-prazo', `Mudou em ${diaLegivel(conta.mudada_em)}`);
   quando.append(elemento('span', 'comanda-numero', `nº ${conta.id}`));
 
-  const manter = elemento('button', 'botao botao-cheio', 'Manter aprovada');
-  manter.type = 'button';
+  const revisar = elemento('button', 'botao botao-cheio', 'Está tudo bem');
+  revisar.type = 'button';
   const recusar = elemento('button', 'botao botao-contorno', 'Recusar');
   recusar.type = 'button';
 
   const rodape = elemento('div', 'comanda-rodape duas-acoes');
-  rodape.append(manter, recusar);
-  for (const [acao, botao] of [['aprovar', manter], ['recusar', recusar]]) {
-    botao.addEventListener('click', () => decidirSobreMudanca(conta, acao, cartao, [manter, recusar]));
+  rodape.append(revisar, recusar);
+  for (const [acao, botao] of [['revisar-mudanca', revisar], ['recusar', recusar]]) {
+    botao.addEventListener('click', () => decidirSobreMudanca(conta, acao, cartao, [revisar, recusar]));
   }
 
   cartao.append(
@@ -765,8 +766,8 @@ async function decidirSobreMudanca(conta, acao, cartao, botoes) {
   }
   cartao.classList.add('avaliada');
   atualizarContagemDeMudancas();
-  avisar(acao === 'aprovar'
-    ? `${conta.nome} continua aprovada, agora em ${conta.cidade}`
+  avisar(acao === 'revisar-mudanca'
+    ? `${conta.nome} continua aprovada, agora em ${conta.cidade}. A revisão ficou registrada`
     : `${conta.nome} volta a não aceitar doações`);
   setTimeout(() => {
     cartao.remove();

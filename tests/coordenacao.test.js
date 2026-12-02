@@ -1,12 +1,14 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import request from 'supertest';
 import { criarApp } from '../src/app.js';
+import { banco } from '../src/db.js';
 import { criarBancoEmMemoria, limparBanco, fecharBancoEmMemoria } from './banco-em-memoria.js';
 import { caixaDeSaida } from './configurar.js';
 import {
   ESTADO,
   CIDADE,
   OUTRA_CIDADE,
+  TERCEIRA_CIDADE,
   entrarComoDoador,
   entrarComoOng,
   entrarComoCoordenacao,
@@ -97,5 +99,102 @@ describe('H-17 — a coordenação é avisada quando uma ONG aprovada muda de ci
 
     expect((await avisosDe(ong)).nao_lidos).toBe(0);
     expect((await request(app).get('/api/avisos')).status).toBe(401);
+  });
+});
+
+function mudancas(coordenacao) {
+  return coordenacao.get('/api/ongs/mudancas-de-cidade');
+}
+
+function revisar(agente, id) {
+  return agente.post(`/api/ongs/${id}/revisar-mudanca`).send();
+}
+
+// ONG que passou pela fila e foi aprovada pela coordenação, com avaliada_em.
+async function ongAprovadaPela(coordenacao) {
+  const { ong, conta } = await cadastrarOngPelaTela(app);
+  expect((await coordenacao.post(`/api/ongs/${conta.id}/aprovar`).send()).status).toBe(200);
+  return { ong, conta };
+}
+
+describe('H-18 — a coordenação revisa o alerta de mudança de cidade sem reaprovar a conta (ADR 0018)', () => {
+  it('CA-18.1 — revisar tira a conta da lista, e a aprovação continua a mesma', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    const { ong, conta } = await ongAprovadaPela(marta);
+    const aprovadaAntes = await banco().usuario.findUnique({ where: { id: conta.id } });
+    await mudarPara(ong, OUTRA_CIDADE);
+    expect((await mudancas(marta)).body.map((alerta) => alerta.id)).toEqual([conta.id]);
+
+    const res = await revisar(marta, conta.id);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: conta.id, revisada_por: 'Marta' });
+    expect((await mudancas(marta)).body).toEqual([]);
+    const depois = await banco().usuario.findUnique({ where: { id: conta.id } });
+    expect(depois.situacao).toBe('aprovada');
+    expect(depois.avaliada_em).toEqual(aprovadaAntes.avaliada_em);
+    expect(depois.avaliada_por_id).toBe(aprovadaAntes.avaliada_por_id);
+  });
+
+  it('CA-18.2 — grava quem revisou e quando, e cada revisão fica guardada', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    const { ong, conta } = await ongAprovadaPela(marta);
+    const antes = Date.now();
+
+    await mudarPara(ong, OUTRA_CIDADE);
+    await revisar(marta, conta.id);
+    await mudarPara(ong, TERCEIRA_CIDADE);
+    await revisar(marta, conta.id);
+
+    const revisoes = await banco().revisaoDeLocalidade.findMany({ where: { conta_id: conta.id }, orderBy: { id: 'asc' } });
+    const martaNoBanco = await banco().usuario.findUnique({ where: { email: 'marta@pratocheio.org' } });
+    expect(revisoes).toHaveLength(2);
+    for (const revisao of revisoes) {
+      expect(revisao.revisada_por_id).toBe(martaNoBanco.id);
+      expect(revisao.revisada_em.getTime()).toBeGreaterThanOrEqual(antes);
+    }
+  });
+
+  it('CA-18.3 — mudança depois da revisão volta para a lista, de onde estava na revisão', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    const { ong, conta } = await ongAprovadaPela(marta);
+    await mudarPara(ong, OUTRA_CIDADE);
+    await revisar(marta, conta.id);
+
+    await mudarPara(ong, TERCEIRA_CIDADE);
+
+    const [alerta, ...outros] = (await mudancas(marta)).body;
+    expect(outros).toEqual([]);
+    expect(alerta).toMatchObject({ id: conta.id, cidade_anterior: OUTRA_CIDADE, cidade: TERCEIRA_CIDADE, mudancas: 1 });
+  });
+
+  it('CA-18.4 — recusa revisar conta sem alerta, conta que não é de ONG e id inválido', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    const { conta } = await ongAprovadaPela(marta);
+    const doador = await entrarComoDoador(app);
+    const idDoDoador = (await doador.get('/api/eu')).body.id;
+
+    const semAlerta = await revisar(marta, conta.id);
+    const deDoador = await revisar(marta, idDoDoador);
+    const invalido = await revisar(marta, 'abc');
+
+    expect(semAlerta.status).toBe(400);
+    expect(semAlerta.body.erro).toMatch(/não tem mudança de cidade esperando revisão/);
+    expect(deDoador.status).toBe(400);
+    expect(deDoador.body.erro).toMatch(/conta de ONG não encontrada/);
+    expect(invalido.status).toBe(400);
+    expect(await banco().revisaoDeLocalidade.count()).toBe(0);
+  });
+
+  it('CA-18.5 — só a coordenação revisa: doador e ONG recebem 403, e sem login 401', async () => {
+    const marta = await entrarComoCoordenacao(app);
+    const { ong, conta } = await ongAprovadaPela(marta);
+    await mudarPara(ong, OUTRA_CIDADE);
+    const doador = await entrarComoDoador(app);
+
+    expect((await revisar(doador, conta.id)).status).toBe(403);
+    expect((await revisar(ong, conta.id)).status).toBe(403);
+    expect((await revisar(request(app), conta.id)).status).toBe(401);
+    expect((await mudancas(marta)).body.map((alerta) => alerta.id)).toEqual([conta.id]);
   });
 });

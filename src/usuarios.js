@@ -414,49 +414,93 @@ export async function listarOngsPendentes(coordenador) {
   return repo.listarOngsPorSituacao('pendente');
 }
 
+// O ponto a partir do qual a mudança de cidade de uma ONG aprovada pede a
+// atenção da coordenação: a aprovação ou, se houver, a última revisão — o
+// "eu vi e está tudo bem" (ADR 0018). Mudança antes desse ponto já foi vista.
+//
+// A ONG criada no terminal nasce aprovada e não tem avaliada_em (ADR 0003):
+// para ela, a aprovação é o próprio cadastro.
+function referenciaDaConta(conta) {
+  const aprovadaEm = conta.avaliada_em ?? conta.criado_em;
+  const revisadaEm = conta.revisoes[0]?.revisada_em;
+  return revisadaEm && revisadaEm > aprovadaEm ? revisadaEm : aprovadaEm;
+}
+
+// As mudanças de cada ONG aprovada depois da referência, da mais antiga para a
+// mais nova, agrupadas por conta. É a base das duas listas da coordenação: a
+// de quem mudou de cidade e a de quem foi e voltou.
+async function mudancasDepoisDaReferencia() {
+  const porConta = new Map();
+  for (const mudanca of await repo.listarMudancasDeOngsAprovadas()) {
+    const { conta } = mudanca;
+    // Empate de milissegundo com a referência conta como depois: esconder uma
+    // mudança custa mais do que mostrar uma a mais.
+    if (mudanca.mudada_em < referenciaDaConta(conta)) continue;
+    const grupo = porConta.get(conta.id) ?? { conta, mudancas: [] };
+    grupo.mudancas.push(mudanca);
+    porConta.set(conta.id, grupo);
+  }
+  return [...porConta.values()];
+}
+
+// Uma linha por conta, e não por mudança: a coordenação decide sobre a conta.
+// De onde é a localidade na referência — de onde saiu a primeira mudança depois
+// dela —, para onde é a localidade de agora, e quando é a mudança mais recente.
+function alertaDa({ conta, mudancas }) {
+  const [primeira] = mudancas;
+  return {
+    id: conta.id,
+    nome: conta.nome,
+    email: conta.email,
+    estado_anterior: primeira.estado_anterior,
+    cidade_anterior: primeira.cidade_anterior,
+    estado: conta.estado,
+    cidade: conta.cidade,
+    mudancas: mudancas.length,
+    mudada_em: mudancas.at(-1).mudada_em
+  };
+}
+
+function voltouParaOndeEstava(alerta) {
+  return alerta.estado === alerta.estado_anterior && alerta.cidade === alerta.cidade_anterior;
+}
+
 // A coordenação aprovou uma conta que dizia ser de uma cidade; esta lista mostra
 // as que, depois disso, passaram a dizer outra (RN-08, ADR 0012). O alerta não
-// muda nada por si: quem decide continua sendo a coordenação (RN-04), que mantém
-// a aprovação ou recusa a conta pelas rotas que já existem.
+// muda nada por si: quem decide continua sendo a coordenação (RN-04), que revisa
+// o alerta (ADR 0018), mantém a aprovação ou recusa a conta.
 //
-// A comparação é entre a localidade da aprovação e a de hoje, e não "existe
-// mudança registrada depois da aprovação": a conta que mudou e voltou está onde
-// foi aprovada, e alertar sobre ela gastaria atenção com nada.
+// A comparação é entre a localidade da referência e a de hoje, e não "existe
+// mudança registrada depois da referência": a conta que mudou e voltou está
+// onde foi aprovada, e ocupar esta lista com ela gastaria atenção com nada. A
+// ida e volta tem a lista dela (ADR 0018).
 export async function listarOngsQueMudaramDeCidade(coordenador) {
   exigirPapel(coordenador, 'coordenacao', 'só a coordenação vê as mudanças de cidade das contas de ONG');
 
-  const alertas = new Map();
-  for (const mudanca of await repo.listarMudancasDeOngsAprovadas()) {
-    const { conta } = mudanca;
+  return (await mudancasDepoisDaReferencia())
+    .map(alertaDa)
+    .filter((alerta) => !voltouParaOndeEstava(alerta));
+}
 
-    // A ONG criada no terminal nasce aprovada e não tem avaliada_em (ADR 0003):
-    // para ela, a aprovação é o próprio cadastro.
-    const aprovadaEm = conta.avaliada_em ?? conta.criado_em;
-    // Empate de milissegundo com a aprovação conta como depois: esconder uma
-    // mudança custa mais do que mostrar uma a mais.
-    if (mudanca.mudada_em < aprovadaEm) continue;
+// "Eu vi a mudança e está tudo bem" (ADR 0018). Tira a conta da lista sem
+// regravar a aprovação: avaliada_em continua dizendo quando a conta foi
+// aprovada, e a revisão fica gravada com quem revisou e quando. Mudança que
+// acontecer depois da revisão volta a aparecer.
+export async function revisarMudancaDeCidade(coordenador, id, agora = new Date()) {
+  exigirPapel(coordenador, 'coordenacao', 'só a coordenação revisa as mudanças de cidade das contas de ONG');
 
-    // Uma linha por conta, e não por mudança: a coordenação decide sobre a
-    // conta. De onde vem da primeira mudança depois da aprovação, para onde é a
-    // localidade de agora, e quando é a da mudança mais recente.
-    const alerta = alertas.get(conta.id) ?? {
-      id: conta.id,
-      nome: conta.nome,
-      email: conta.email,
-      estado_anterior: mudanca.estado_anterior,
-      cidade_anterior: mudanca.cidade_anterior,
-      estado: conta.estado,
-      cidade: conta.cidade,
-      mudancas: 0
-    };
-    alerta.mudada_em = mudanca.mudada_em;
-    alerta.mudancas += 1;
-    alertas.set(conta.id, alerta);
+  const contaId = identificador(id, 'conta');
+  const conta = await repo.buscarUsuarioPorId(contaId);
+  if (!conta || conta.papel !== 'ong') {
+    throw falha('conta de ONG não encontrada');
+  }
+  const pendente = (await mudancasDepoisDaReferencia()).some((grupo) => grupo.conta.id === contaId);
+  if (!pendente) {
+    throw falha('esta conta não tem mudança de cidade esperando revisão');
   }
 
-  return [...alertas.values()].filter(
-    (alerta) => alerta.estado !== alerta.estado_anterior || alerta.cidade !== alerta.cidade_anterior
-  );
+  const revisao = await repo.inserirRevisaoDeLocalidade({ contaId, revisadaPorId: coordenador.id, revisadaEm: agora });
+  return { id: contaId, revisada_em: revisao.revisada_em, revisada_por: coordenador.nome };
 }
 
 export async function avaliarOng(coordenador, id, situacao, agora = new Date()) {

@@ -122,6 +122,9 @@ export function criarApp() {
   // sendo feito pelas duas rotas abaixo, que já existiam.
   app.get('/api/ongs/mudancas-de-cidade', responder((req) => usuarios.listarOngsQueMudaramDeCidade(req.usuario)));
 
+  // "Eu vi e está tudo bem": tira a conta da lista sem regravar a aprovação (ADR 0018).
+  app.post('/api/ongs/:id/revisar-mudanca', responder((req) => usuarios.revisarMudancaDeCidade(req.usuario, req.params.id)));
+
   app.post('/api/ongs/:id/aprovar', responder((req) => usuarios.avaliarOng(req.usuario, req.params.id, 'aprovada')));
 
   app.post('/api/ongs/:id/recusar', responder((req) => usuarios.avaliarOng(req.usuario, req.params.id, 'recusada')));

@@ -320,9 +320,25 @@ export async function listarMudancasDeOngsAprovadas() {
     orderBy: [{ mudada_em: 'asc' }, { id: 'asc' }],
     include: {
       conta: {
-        select: { id: true, nome: true, email: true, estado: true, cidade: true, avaliada_em: true, criado_em: true }
+        select: {
+          id: true,
+          nome: true,
+          email: true,
+          estado: true,
+          cidade: true,
+          avaliada_em: true,
+          criado_em: true,
+          revisoes: { orderBy: [{ revisada_em: 'desc' }, { id: 'desc' }], take: 1, select: { revisada_em: true } }
+        }
       }
     }
+  });
+}
+
+// A revisão do alerta de mudança de cidade (ADR 0018): uma linha por revisão.
+export async function inserirRevisaoDeLocalidade({ contaId, revisadaPorId, revisadaEm }) {
+  return banco().revisaoDeLocalidade.create({
+    data: { conta_id: contaId, revisada_por_id: revisadaPorId, revisada_em: revisadaEm }
   });
 }
 

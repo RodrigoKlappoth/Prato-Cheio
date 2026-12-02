@@ -17,12 +17,24 @@ O [ADR 0012](0012-rastro-da-mudanca-de-localidade.md) gravou o rastro da mudanç
 
 **Decisão:** avisar **só a mudança de cidade de ONG aprovada**, a todas as contas de coordenação, pelo canal do [ADR 0017](0017-avisos-dentro-do-sistema.md) (na tela e, para quem marcou, por e-mail). É a mesma regra da lista do ADR 0012: a ONG aprovada é a única cuja mudança pede uma decisão. Doador e ONG pendente mudando de cidade encheriam de ruído a caixa de quem precisa ler cada aviso — é o argumento que o ADR 0012 usou para não gravar correção só de nome. O aviso sai **depois** da escrita da conta e do rastro, então mudança recusada (por doação em circulação, RN-07) não avisa ninguém. A volta para a cidade da aprovação também avisa: é uma mudança, e é ela que forma a ida e volta da seção (c).
 
+## (b) "Eu vi e está tudo bem" — história H-18
+
+**Alternativas:**
+
+1. **Continuar resolvendo pela reaprovação** — perde a data da aprovação original, como o ADR 0012 registrou.
+2. **Duas colunas na conta**, `localidade_revisada_em` e `localidade_revisada_por_id`.
+   - Contras: a revisão seguinte apaga a anterior — é o mesmo defeito do `avaliada_em` que esta decisão existe para corrigir.
+3. **Uma tabela própria, `revisoes_de_localidade`**, uma linha por revisão, com a conta, quem revisou e quando.
+
+**Decisão:** alternativa **3**. A ação é `POST /api/ongs/:id/revisar-mudanca`, só para a coordenação, e **não toca na situação nem na aprovação da conta**: `avaliada_em` e `avaliada_por_id` continuam dizendo quem aprovou e quando. A lista passa a comparar a partir da **referência** da conta, que é a mais recente entre a aprovação e a última revisão: o que mudou antes dela já foi visto. Mudança depois da revisão volta para a lista, de onde a conta estava na revisão. Revisar conta sem alerta pendente é recusado (`400`), para a tabela não encher de revisão de nada. Na tela, o botão "Manter aprovada" virou "**Está tudo bem**"; aprovar e recusar continuam existindo, e os testes do CA-11.5 continuam passando por elas.
+
 ## Consequências
 
-- **Positivas:** a coordenação fica sabendo sem abrir a tela; a primeira dívida listada acima está paga.
-- **Negativas:** a conta de coordenação nova não recebe os avisos antigos; a ONG que muda três vezes gera três avisos.
+- **Positivas:** a coordenação fica sabendo sem abrir a tela; "eu vi" virou uma ação que não apaga a história da aprovação; cada revisão fica registrada com quem e quando.
+- **Negativas:** a conta de coordenação nova não recebe os avisos antigos; a ONG que muda três vezes gera três avisos; a tabela de revisões cresce sem poda, como a do rastro.
 
 ## Rastreabilidade
 
 - [ADR 0012](0012-rastro-da-mudanca-de-localidade.md), consequência "ninguém é avisado ativamente"; RN-08; [ADR 0017](0017-avisos-dentro-do-sistema.md) (D3).
-- História **H-17**, critérios **CA-17.1 a CA-17.5**, em `tests/coordenacao.test.js`.
+- [ADR 0012](0012-rastro-da-mudanca-de-localidade.md), consequência "'eu vi e está tudo bem' não existe como ação própria".
+- Histórias **H-17** e **H-18**, critérios **CA-17.1 a CA-17.5** e **CA-18.1 a CA-18.5**, em `tests/coordenacao.test.js`.

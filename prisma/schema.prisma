@@ -60,6 +60,8 @@ model Usuario {
   recuperacoes    RecuperacaoDeSenha[]
   aceites_perdidos EventoDeDoacao[] @relation("AceitesPerdidos")
   avisos           Aviso[]
+  revisoes         RevisaoDeLocalidade[] @relation("RevisoesDaConta")
+  revisoes_feitas  RevisaoDeLocalidade[] @relation("RevisoesFeitas")
 
   @@map("usuarios")
 }
@@ -199,4 +201,20 @@ model Aviso {
 
   @@index([conta_id, lido_em])
   @@map("avisos")
+}
+
+// "Eu vi a mudança de cidade e está tudo bem" (ADR 0018). Uma linha por
+// revisão, e não colunas na conta: a revisão seguinte não apaga a anterior, e a
+// aprovação da conta (avaliada_em) não é regravada para tirar um alerta.
+model RevisaoDeLocalidade {
+  id              Int      @id @default(autoincrement())
+  conta_id        Int
+  revisada_por_id Int?
+  revisada_em     DateTime
+
+  conta        Usuario  @relation("RevisoesDaConta", fields: [conta_id], references: [id], onDelete: Cascade)
+  revisada_por Usuario? @relation("RevisoesFeitas", fields: [revisada_por_id], references: [id], onDelete: SetNull)
+
+  @@index([conta_id])
+  @@map("revisoes_de_localidade")
 }
