@@ -617,6 +617,10 @@ async function aceitarDoacao(doacao, comanda, botao) {
   botao.textContent = 'Aceita por você';
   comanda.classList.add('aceita');
   atualizarContagem();
+  // A doação aceita passa a ser da lista de baixo, onde a ONG confirma a
+  // retirada. Sem recarregar, o botão de retirada só aparecia depois de
+  // recarregar a página — o teste da tela achou isso (ADR 0020).
+  carregarRecentes();
   avisar(`você aceitou ${doacao.tipo} (${doacao.quantidade}). Ela saiu da lista das outras ONGs`);
   setTimeout(() => {
     comanda.remove();
@@ -624,7 +628,12 @@ async function aceitarDoacao(doacao, comanda, botao) {
   }, reduzirAnimacoes.matches ? 0 : 900);
 }
 
-$('atualizar').addEventListener('click', carregarDoacoes);
+// Atualizar traz as duas listas da tela da ONG: o que está disponível e o que
+// ela aceitou, porque o aceite de uma muda a outra.
+$('atualizar').addEventListener('click', () => {
+  carregarDoacoes();
+  carregarRecentes();
+});
 
 function atualizarContagemDePedidos() {
   const total = $('pedidos').querySelectorAll('.comanda:not(.avaliada)').length;
