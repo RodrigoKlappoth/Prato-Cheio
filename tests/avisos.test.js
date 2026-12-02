@@ -155,3 +155,17 @@ describe('H-16 — as ONGs da cidade ficam sabendo da doação nova (D3, ADR 001
     expect(conta.avisos_por_email).toBe(false);
   });
 });
+
+describe('a escolha dos avisos por e-mail não se perde', () => {
+  it('corrigir a cidade sem mandar a escolha mantém a que estava gravada, mesmo com a conta sem o campo', async () => {
+    const { editarConta } = await import('../src/usuarios.js');
+    const ong = await entrarComoOng(app);
+    await ong.patch('/api/eu').send({ avisos_por_email: true });
+    const conta = await banco().usuario.findUnique({ where: { email: 'contato@bancodealimentos.org' } });
+    const { avisos_por_email: _semOCampo, ...comoOSemearPassa } = conta;
+
+    const editada = await editarConta(comoOSemearPassa, { estado: conta.estado, cidade: OUTRA_CIDADE });
+
+    expect(editada.avisos_por_email).toBe(true);
+  });
+});

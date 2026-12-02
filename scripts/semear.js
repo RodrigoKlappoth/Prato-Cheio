@@ -28,6 +28,9 @@ async function apagarTudo() {
     contas: await banco().usuario.count()
   };
   await banco().sessao.deleteMany();
+  // Os contadores de tentativa de login (ADR 0015) não estão ligados a conta
+  // nenhuma, e por isso não caem junto com elas.
+  await banco().limiteDeTentativas.deleteMany();
   await banco().doacao.deleteMany();
   await banco().usuario.deleteMany();
   console.log(`Apagados: ${antes.contas} contas, ${antes.doacoes} doações, ${antes.sessoes} sessões.`);
@@ -102,6 +105,21 @@ async function semear() {
   const mesaAprovada = await avaliarOng(marta, mesaSolidaria.id, 'aprovada');
   const mesaEmBlumenau = await editarConta(mesaAprovada, { estado: ESTADO, cidade: BLUMENAU });
 
+  // ONG aprovada que foi a Itajaí e voltou a Joinville: está onde foi
+  // aprovada, e por isso aparece em "Foram e voltaram", e não em "Mudaram de
+  // cidade" (ADR 0018).
+  const { usuario: sopao } = await cadastrarPeloSite({
+    nome: 'Sopão do Bairro',
+    email: 'contato@sopaodobairro.org',
+    senha: SENHA,
+    estado: ESTADO,
+    cidade: JOINVILLE,
+    papel: 'ong'
+  });
+  const sopaoAprovado = await avaliarOng(marta, sopao.id, 'aprovada');
+  const sopaoEmItajai = await editarConta(sopaoAprovado, { estado: ESTADO, cidade: 'Itajaí' });
+  const sopaoDeVolta = await editarConta(sopaoEmItajai, { estado: ESTADO, cidade: JOINVILLE });
+
   const esperando = await criarDoacao(paulo, {
     tipo: 'Pães do dia',
     quantidade: '30 unidades',
@@ -143,7 +161,7 @@ async function semear() {
     new Date(`${dia(-2)}T12:00:00Z`)
   );
 
-  return { marta, paulo, mercado, bancoDeAlimentos, cozinha, casaDeApoio, mesaEmBlumenau, esperando, venceHoje, emBlumenau, aceitaAgora, jaRetirada, vencida };
+  return { marta, paulo, mercado, bancoDeAlimentos, cozinha, casaDeApoio, mesaEmBlumenau, sopaoDeVolta, esperando, venceHoje, emBlumenau, aceitaAgora, jaRetirada, vencida };
 }
 
 if (!process.argv.includes('--confirmar')) {
@@ -163,6 +181,7 @@ if (!process.argv.includes('--confirmar')) {
     console.log('  ONG pendente         contato@cozinhadavila.org       Joinville/SC');
     console.log('  ONG pendente         contato@casadeapoio.org         Blumenau/SC');
     console.log('  ONG aprovada         contato@mesasolidaria.org       mudou de Joinville para Blumenau');
+    console.log('  ONG aprovada         contato@sopaodobairro.org       foi a Itajaí e voltou para Joinville');
     console.log('\nDoações em Joinville:');
     console.log(`  nº ${semeado.esperando.id} esperando uma ONG, retirar até ${semeado.esperando.validade}`);
     console.log(`  nº ${semeado.venceHoje.id} esperando uma ONG, vence HOJE (${semeado.venceHoje.validade})`);
@@ -171,6 +190,10 @@ if (!process.argv.includes('--confirmar')) {
     console.log(`  nº ${semeado.vencida.id} vencida: está no banco e NÃO aparece na lista (RN-03)`);
     console.log('\nNa tela da coordenação, em "Mudaram de cidade":');
     console.log(`  nº ${semeado.mesaEmBlumenau.id} Mesa Solidária, aprovada em Joinville e hoje em Blumenau`);
+    console.log('\nNa tela da coordenação, em "Foram e voltaram":');
+    console.log(`  nº ${semeado.sopaoDeVolta.id} Sopão do Bairro, foi a Itajaí e voltou para Joinville`);
+    console.log('\nAvisos: o Banco de Alimentos tem um aviso por doação publicada em Joinville, e a Marta');
+    console.log('tem os avisos das mudanças de cidade (botão Avisos, no topo).');
     console.log('\nDoação em Blumenau:');
     console.log(`  nº ${semeado.emBlumenau.id} só aparece para ONG de Blumenau (RN-06)`);
   } catch (erro) {

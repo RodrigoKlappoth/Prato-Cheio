@@ -184,9 +184,12 @@ export async function editarConta(usuario, dados = {}, agora = new Date()) {
   });
 
   // A escolha de receber os avisos também por e-mail (ADR 0017) é da própria
-  // conta, como o nome. Só true ou false: "sim" no corpo não liga nada.
-  const avisosPorEmail = dados.avisos_por_email ?? usuario.avisos_por_email;
-  if (typeof avisosPorEmail !== 'boolean') {
+  // conta, como o nome. Só true ou false: "sim" no corpo não liga nada. Sem o
+  // campo no pedido, ela fica como está no banco — e não como está no objeto
+  // da conta que chamou, que pode ter vindo sem ele (o npm run semear chama
+  // esta regra com a conta que avaliarOng devolve).
+  const avisosPorEmail = dados.avisos_por_email;
+  if (avisosPorEmail !== undefined && typeof avisosPorEmail !== 'boolean') {
     throw falha('avisos_por_email precisa ser verdadeiro ou falso');
   }
 
