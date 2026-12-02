@@ -6,6 +6,7 @@ import { estadoAtendido, cidadeAtendida } from './localidades.js';
 import { enviarEmail, enderecoDoSite } from './email.js';
 import * as tentativas from './tentativas.js';
 import { liberarAceitesVencidos } from './liberacao.js';
+import { avisarMudancaDeCidade } from './avisos.js';
 
 const derivarChave = promisify(scrypt);
 
@@ -204,12 +205,16 @@ export async function editarConta(usuario, dados = {}, agora = new Date()) {
   // Depois da escrita da conta, e não antes: rastro de uma mudança que a regra
   // ainda podia recusar é pior do que rastro nenhum.
   if (mudouDeLocalidade) {
-    await repo.inserirMudancaDeLocalidade({
-      contaId: usuario.id,
-      de: { estado: usuario.estado, cidade: usuario.cidade },
-      para: { estado, cidade },
-      mudadaEm: agora
-    });
+    const de = { estado: usuario.estado, cidade: usuario.cidade };
+    await repo.inserirMudancaDeLocalidade({ contaId: usuario.id, de, para: { estado, cidade }, mudadaEm: agora });
+
+    // Só a ONG aprovada vira aviso: é a única cuja mudança pede decisão da
+    // coordenação, e é a mesma regra da lista "Mudaram de cidade" (ADR 0018).
+    // Doador e ONG pendente mudando de cidade seriam ruído na caixa de quem
+    // precisa ler cada aviso.
+    if (usuario.papel === 'ong' && usuario.situacao === 'aprovada') {
+      await avisarMudancaDeCidade(conta, de, { estado, cidade }, agora);
+    }
   }
 
   return conta;

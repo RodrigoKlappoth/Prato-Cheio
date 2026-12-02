@@ -179,6 +179,7 @@ model EventoDeDoacao {
 enum TipoDeAviso {
   doacao_nova
   aceite_liberado
+  mudanca_de_cidade
 }
 
 // O aviso dentro do sistema (decisão D3, ADR 0017). Cada conta tem a sua caixa:

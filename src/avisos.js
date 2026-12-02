@@ -84,6 +84,26 @@ export async function avisarAceitesLiberados(liberadas, agora = new Date()) {
   }
 }
 
+// A ONG aprovada que muda de cidade (RN-08). A aprovação foi dada olhando uma
+// cidade, e a coordenação precisa saber que a conta passou a dizer outra sem
+// ter de abrir a tela para descobrir — era a dívida "ninguém é avisado" do
+// ADR 0012 (ADR 0018). Vai para todas as contas de coordenação: a aprovação é
+// central (ADR 0010).
+export async function avisarMudancaDeCidade(conta, de, para, agora = new Date()) {
+  await semDerrubar(`a coordenação da mudança da conta ${conta.id}`, async () => {
+    const coordenacao = await repo.listarContasDeCoordenacao();
+    await entregar(
+      coordenacao,
+      {
+        tipo: 'mudanca_de_cidade',
+        assunto: `Prato Cheio: ${conta.nome} mudou de cidade`,
+        texto: `A ONG ${conta.nome} (${conta.email}), aprovada, mudou de ${de.cidade}/${de.estado} para ${para.cidade}/${para.estado}. Ela continua aprovada: confira em Mudaram de cidade.`
+      },
+      agora
+    );
+  });
+}
+
 export async function listarAvisos(usuario) {
   exigirLogin(usuario);
   const [avisos, naoLidos] = await Promise.all([

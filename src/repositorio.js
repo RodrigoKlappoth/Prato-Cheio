@@ -158,6 +158,14 @@ export async function listarOngsAprovadasDaCidade(estado, cidade) {
   });
 }
 
+export async function listarContasDeCoordenacao() {
+  return banco().usuario.findMany({
+    where: { papel: 'coordenacao' },
+    select: { id: true, email: true, avisos_por_email: true },
+    orderBy: { id: 'asc' }
+  });
+}
+
 export async function inserirAvisos(avisos) {
   await banco().aviso.createMany({
     data: avisos.map(({ contaId, tipo, texto, doacaoId, criadoEm }) => ({
