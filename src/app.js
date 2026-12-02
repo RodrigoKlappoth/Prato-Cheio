@@ -77,6 +77,12 @@ export function criarApp() {
     return { ok: true };
   }));
 
+  // Recuperação de senha (ADR 0014). As duas rotas funcionam sem sessão: quem
+  // esqueceu a senha não tem como entrar.
+  app.post('/api/senha/esqueci', responder((req) => usuarios.pedirRecuperacao(req.body)));
+
+  app.post('/api/senha/redefinir', responder((req) => usuarios.redefinirSenha(req.body)));
+
   app.get('/api/eu', responder((req) => usuarios.exigirLogin(req.usuario)));
 
   // PATCH, e não POST: o pedido muda parte da conta — nome, estado e cidade — e

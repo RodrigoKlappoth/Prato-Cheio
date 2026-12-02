@@ -116,9 +116,15 @@ function elemento(tag, classe, texto) {
   return el;
 }
 
+const FORMULARIOS_DE_ENTRADA = ['form-entrar', 'form-criar', 'form-esqueci', 'form-redefinir'];
+
+// A tela de entrada tem quatro cartões e mostra um de cada vez.
+function mostrarFormularioDeEntrada(id) {
+  for (const formulario of FORMULARIOS_DE_ENTRADA) $(formulario).hidden = formulario !== id;
+}
+
 function alternarCadastro(criandoConta) {
-  $('form-entrar').hidden = criandoConta;
-  $('form-criar').hidden = !criandoConta;
+  mostrarFormularioDeEntrada(criandoConta ? 'form-criar' : 'form-entrar');
 }
 
 function papelEscolhido() {
@@ -273,6 +279,72 @@ $('ir-para-cadastro').addEventListener('click', () => {
 $('ir-para-entrada').addEventListener('click', () => {
   alternarCadastro(false);
   $('entrar-email').focus();
+});
+
+// Recuperação de senha (ADR 0014). A resposta do servidor é a mesma exista a
+// conta ou não, e a tela repete a frase dele em vez de dizer "enviamos".
+$('ir-para-esqueci').addEventListener('click', () => {
+  $('esqueci-email').value = $('entrar-email').value;
+  $('esqueci-enviado').hidden = true;
+  mostrarErro($('form-esqueci'), '');
+  mostrarFormularioDeEntrada('form-esqueci');
+  $('esqueci-email').focus();
+});
+
+for (const voltar of ['voltar-do-esqueci', 'voltar-do-redefinir']) {
+  $(voltar).addEventListener('click', () => {
+    mostrarFormularioDeEntrada('form-entrar');
+    $('entrar-email').focus();
+  });
+}
+
+$('form-esqueci').addEventListener('submit', (evento) => {
+  evento.preventDefault();
+  enviar(evento.currentTarget, 'Mandando…', async () => {
+    $('esqueci-enviado').hidden = true;
+    const { ok, dados } = await chamarApi('/api/senha/esqueci', {
+      metodo: 'POST',
+      corpo: { email: $('esqueci-email').value }
+    });
+    if (!ok) return dados.erro;
+    $('esqueci-enviado').textContent = comoFrase(dados.mensagem);
+    $('esqueci-enviado').hidden = false;
+  });
+});
+
+// O token chega no fragmento do endereço (#redefinir=...), que o navegador não
+// manda a servidor nenhum. A tela o guarda e o tira da barra de endereço, para
+// não ficar no histórico nem numa captura de tela.
+let tokenDeRecuperacao;
+
+function lerTokenDeRecuperacao() {
+  const achado = /^#redefinir=([0-9a-f]+)$/.exec(window.location.hash);
+  if (!achado) return undefined;
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+  return achado[1];
+}
+
+function mostrarRedefinicao() {
+  mostrarEntrada();
+  mostrarFormularioDeEntrada('form-redefinir');
+  $('redefinir-senha').focus();
+}
+
+$('form-redefinir').addEventListener('submit', (evento) => {
+  evento.preventDefault();
+  const formulario = evento.currentTarget;
+  enviar(formulario, 'Salvando…', async () => {
+    const { ok, dados } = await chamarApi('/api/senha/redefinir', {
+      metodo: 'POST',
+      corpo: { token: tokenDeRecuperacao, senha_nova: $('redefinir-senha').value }
+    });
+    if (!ok) return dados.erro;
+    tokenDeRecuperacao = undefined;
+    formulario.reset();
+    mostrarEntrada();
+    avisar('senha nova salva. Entre com ela');
+    $('entrar-email').focus();
+  });
 });
 
 $('sair').addEventListener('click', async () => {
@@ -723,6 +795,10 @@ async function iniciar() {
   // A lista de localidades vem antes de qualquer tela: ela monta os dois boxes
   // do cadastro, e o cadastro acontece sem login.
   await carregarLocalidades();
+
+  tokenDeRecuperacao = lerTokenDeRecuperacao();
+  if (tokenDeRecuperacao) return mostrarRedefinicao();
+
   const { ok, dados } = await chamarApi('/api/eu');
   if (ok) entrouComo(dados);
   else mostrarEntrada();

@@ -1,13 +1,17 @@
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import * as repo from './repositorio.js';
 import { falha, texto, identificador, exigirCampos, hojeNaRede } from './regras.js';
 import { estadoAtendido, cidadeAtendida } from './localidades.js';
+import { enviarEmail, enderecoDoSite } from './email.js';
 
 const derivarChave = promisify(scrypt);
 
 export const DURACAO_DA_SESSAO = 30 * 24 * 60 * 60 * 1000;
 const TAMANHO_MINIMO_DA_SENHA = 8;
+// Curta de propósito: o link passa pela caixa de e-mail, que é lida em celular
+// compartilhado e encaminhada. Meia hora basta para quem pediu agora (ADR 0014).
+export const VALIDADE_DA_RECUPERACAO = 30 * 60 * 1000;
 
 const PORQUE_A_CONTA_NAO_ACEITA = {
   pendente: 'sua conta de ONG ainda aguarda a aprovação da coordenação',
@@ -241,6 +245,79 @@ export async function trocarAcesso(usuario, dados = {}, tokenDaSessao) {
   if (trocaSenha) await repo.apagarSessoesDaConta(usuario.id, { exceto: tokenDaSessao });
 
   return semSenha(atualizada);
+}
+
+function resumoDoToken(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+const RESPOSTA_DA_RECUPERACAO = {
+  ok: true,
+  mensagem: 'se este e-mail tiver conta no Prato Cheio, enviamos um link para criar uma senha nova. Ele vale por 30 minutos'
+};
+
+// "Esqueci minha senha" (H-13, ADR 0014). A resposta é a mesma exista a conta
+// ou não: dizer "este e-mail não tem cadastro" entregaria a lista de quem usa a
+// rede a quem quisesse perguntar, um e-mail por vez.
+//
+// O token vai só no e-mail; o banco guarda o resumo dele. Um pedido novo
+// derruba os anteriores ainda não usados: o link que vale é o último que chegou.
+export async function pedirRecuperacao(dados = {}, agora = new Date()) {
+  const email = texto(dados.email).toLowerCase();
+  exigirCampos({ email }, ['email']);
+
+  const conta = await repo.buscarUsuarioPorEmail(email);
+  if (!conta) return RESPOSTA_DA_RECUPERACAO;
+
+  const token = randomBytes(32).toString('hex');
+  await repo.substituirRecuperacao({
+    contaId: conta.id,
+    tokenHash: resumoDoToken(token),
+    criadaEm: agora,
+    expiraEm: new Date(agora.getTime() + VALIDADE_DA_RECUPERACAO)
+  });
+
+  // Falha do serviço de e-mail não vira erro na resposta: só a conta que existe
+  // chega aqui, e um erro só para ela revelaria que ela existe.
+  try {
+    await enviarEmail({
+      para: conta.email,
+      assunto: 'Prato Cheio: crie uma senha nova',
+      texto: [
+        `Olá, ${conta.nome}.`,
+        '',
+        'Alguém pediu uma senha nova para a sua conta no Prato Cheio. Para criar, abra o link abaixo em até 30 minutos:',
+        '',
+        `${enderecoDoSite()}/#redefinir=${token}`,
+        '',
+        'Se não foi você, ignore este e-mail: a senha de agora continua valendo.'
+      ].join('\n')
+    });
+  } catch (erro) {
+    console.error(`Prato Cheio: não deu para enviar a recuperação de senha da conta ${conta.id}: ${erro.message}`);
+  }
+
+  return RESPOSTA_DA_RECUPERACAO;
+}
+
+// O link do e-mail chega aqui com a senha nova. O token vale uma vez: a marca
+// de uso é uma escrita condicional, e de dois pedidos com o mesmo link só um
+// consegue. Depois da troca, todas as sessões da conta caem — se a senha foi
+// trocada porque outra pessoa a sabia, a sessão dessa pessoa cai junto.
+export async function redefinirSenha(dados = {}, agora = new Date()) {
+  const token = texto(dados.token);
+  const senhaNova = senhaDigitada(dados.senha_nova);
+  exigirCampos({ token, senha_nova: senhaNova }, ['token', 'senha_nova']);
+  exigirSenhaValida(senhaNova);
+
+  const recuperacao = await repo.usarRecuperacao(resumoDoToken(token), agora);
+  if (!recuperacao) {
+    throw falha('este link de recuperação não vale mais: ele expira em 30 minutos e serve uma vez só. Peça outro');
+  }
+
+  await repo.atualizarAcesso({ id: recuperacao.conta_id, senhaHash: await gerarHashDaSenha(senhaNova) });
+  await repo.apagarSessoesDaConta(recuperacao.conta_id);
+  return { ok: true };
 }
 
 export async function entrar(dados = {}) {

@@ -48,6 +48,7 @@ model Usuario {
   doacoes_doadas  Doacao[] @relation("DoacoesPublicadas")
   doacoes_aceitas Doacao[] @relation("DoacoesAceitas")
   mudancas        MudancaDeLocalidade[]
+  recuperacoes    RecuperacaoDeSenha[]
 
   @@map("usuarios")
 }
@@ -107,4 +108,21 @@ model MudancaDeLocalidade {
   conta Usuario @relation(fields: [conta_id], references: [id], onDelete: Cascade)
 
   @@map("mudancas_de_localidade")
+}
+
+// Pedido de recuperação de senha (ADR 0014). O token vai só no e-mail; aqui fica
+// o resumo dele (SHA-256), para que quem ler o banco não consiga usar o link.
+// usada_em marca o uso único; expira_em, a validade curta.
+model RecuperacaoDeSenha {
+  id         Int       @id @default(autoincrement())
+  conta_id   Int
+  token_hash String    @unique
+  criada_em  DateTime
+  expira_em  DateTime
+  usada_em   DateTime?
+
+  conta Usuario @relation(fields: [conta_id], references: [id], onDelete: Cascade)
+
+  @@index([conta_id])
+  @@map("recuperacoes_de_senha")
 }

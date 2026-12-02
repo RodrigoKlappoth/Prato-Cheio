@@ -124,6 +124,9 @@ label { margin-top: 0.65rem; font-weight: 700; font-size: 0.98rem; }
 
 label:first-of-type { margin-top: 0; }
 
+/* O rótulo que vem depois de uma explicação, como no Esqueci minha senha. */
+.dica + label { margin-top: 0.75rem; }
+
 input,
 select {
   width: 100%;
@@ -261,6 +264,16 @@ input:focus { outline: none; border-color: var(--folha); box-shadow: 0 0 0 4px r
   border-radius: 10px;
   background: var(--aviso-fundo);
   color: var(--aviso);
+  font-weight: 700;
+}
+
+.sucesso {
+  margin: 0.75rem 0 0;
+  padding: 0.7rem 0.85rem;
+  border-left: 4px solid var(--folha);
+  border-radius: 10px;
+  background: var(--folha-clara);
+  color: var(--folha-escura);
   font-weight: 700;
 }
 

@@ -135,6 +135,28 @@ export async function apagarSessoesDaConta(usuarioId, { exceto } = {}) {
   });
 }
 
+// Grava o pedido novo de recuperação e apaga os anteriores ainda não usados da
+// mesma conta, numa transação: nunca existem dois links valendo (ADR 0014).
+export async function substituirRecuperacao({ contaId, tokenHash, criadaEm, expiraEm }) {
+  await banco().$transaction([
+    banco().recuperacaoDeSenha.deleteMany({ where: { conta_id: contaId, usada_em: null } }),
+    banco().recuperacaoDeSenha.create({
+      data: { conta_id: contaId, token_hash: tokenHash, criada_em: criadaEm, expira_em: expiraEm }
+    })
+  ]);
+}
+
+// Marca o token como usado só se ele ainda não foi usado e não expirou, numa
+// única instrução: é o mesmo desenho do aceite (RN-02), e é o que garante o uso
+// único quando o mesmo link é aberto duas vezes ao mesmo tempo.
+export async function usarRecuperacao(tokenHash, agora) {
+  const { count } = await banco().recuperacaoDeSenha.updateMany({
+    where: { token_hash: tokenHash, usada_em: null, expira_em: { gt: agora } },
+    data: { usada_em: agora }
+  });
+  return count === 1 ? banco().recuperacaoDeSenha.findUnique({ where: { token_hash: tokenHash } }) : undefined;
+}
+
 // O rastro da mudança de localidade da conta (RN-08, ADR 0012). Fica ao lado da
 // atualização da conta porque as duas escritas contam a mesma mudança por dois
 // lados: onde a pessoa está agora, e de onde ela saiu.
