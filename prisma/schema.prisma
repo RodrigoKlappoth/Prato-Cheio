@@ -126,3 +126,16 @@ model RecuperacaoDeSenha {
   @@index([conta_id])
   @@map("recuperacoes_de_senha")
 }
+
+// Tentativas que falharam, por chave (ADR 0015). A chave do login é o e-mail
+// digitado e o IP de quem tentou, e existe para e-mail com ou sem conta: o
+// bloqueio não pode dizer se a conta existe. Fica no banco porque a função da
+// Vercel não guarda memória entre requisições (ADR 0002).
+model LimiteDeTentativas {
+  chave         String    @id
+  falhas        Int
+  janela_desde  DateTime
+  bloqueada_ate DateTime?
+
+  @@map("limites_de_tentativa")
+}

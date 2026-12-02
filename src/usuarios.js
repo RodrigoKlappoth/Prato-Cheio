@@ -4,6 +4,7 @@ import * as repo from './repositorio.js';
 import { falha, texto, identificador, exigirCampos, hojeNaRede } from './regras.js';
 import { estadoAtendido, cidadeAtendida } from './localidades.js';
 import { enviarEmail, enderecoDoSite } from './email.js';
+import * as tentativas from './tentativas.js';
 
 const derivarChave = promisify(scrypt);
 
@@ -227,10 +228,16 @@ export async function trocarAcesso(usuario, dados = {}, tokenDaSessao) {
   }
   if (trocaSenha) exigirSenhaValida(senhaNova);
 
+  // A senha atual também tem limite de tentativas (ADR 0015): sem ele, quem
+  // pegou uma sessão aberta adivinharia a senha por esta rota, sem bloqueio.
+  const chave = `senha-atual:${usuario.id}`;
+  await tentativas.exigirForaDoBloqueio(chave);
   const conta = await repo.buscarUsuarioPorId(usuario.id);
   if (!(await senhaConfere(senhaDigitada(dados.senha_atual), conta.senha_hash))) {
+    await tentativas.registrarFalha(chave);
     throw falha('a senha atual não confere', 403);
   }
+  await tentativas.zerar(chave);
   if (trocaEmail) await exigirEmailLivre(email);
 
   const atualizada = await repo.atualizarAcesso({
@@ -262,9 +269,13 @@ const RESPOSTA_DA_RECUPERACAO = {
 //
 // O token vai só no e-mail; o banco guarda o resumo dele. Um pedido novo
 // derruba os anteriores ainda não usados: o link que vale é o último que chegou.
-export async function pedirRecuperacao(dados = {}, agora = new Date()) {
+export async function pedirRecuperacao(dados = {}, agora = new Date(), { ip = 'desconhecido' } = {}) {
   const email = texto(dados.email).toLowerCase();
   exigirCampos({ email }, ['email']);
+
+  // Cada pedido conta, com ou sem conta (ADR 0015): sem isso, a rota servia
+  // para encher de e-mails a caixa de alguém.
+  await tentativas.contarPedido(`recuperacao:${email}|${ip}`, agora);
 
   const conta = await repo.buscarUsuarioPorEmail(email);
   if (!conta) return RESPOSTA_DA_RECUPERACAO;
@@ -315,20 +326,31 @@ export async function redefinirSenha(dados = {}, agora = new Date()) {
     throw falha('este link de recuperação não vale mais: ele expira em 30 minutos e serve uma vez só. Peça outro');
   }
 
-  await repo.atualizarAcesso({ id: recuperacao.conta_id, senhaHash: await gerarHashDaSenha(senhaNova) });
+  const conta = await repo.atualizarAcesso({ id: recuperacao.conta_id, senhaHash: await gerarHashDaSenha(senhaNova) });
   await repo.apagarSessoesDaConta(recuperacao.conta_id);
+  // Quem provou ser dono do e-mail não precisa esperar o bloqueio que alguém
+  // pode ter causado tentando adivinhar a senha antiga (ADR 0015).
+  await repo.apagarLimitesComPrefixo(`login:${conta.email}|`);
   return { ok: true };
 }
 
-export async function entrar(dados = {}) {
+// O limite de tentativas vem antes de tudo, até da busca da conta: a chave é o
+// e-mail digitado e o IP, exista a conta ou não, e o bloqueio responde igual
+// nos dois casos (ADR 0015). Bloqueada, a chave recusa até a senha certa.
+export async function entrar(dados = {}, { ip = 'desconhecido', agora = new Date() } = {}) {
   const email = texto(dados.email).toLowerCase();
+  const chave = tentativas.chaveDoLogin(email, ip);
+  await tentativas.exigirForaDoBloqueio(chave, agora);
+
   const usuario = email ? await repo.buscarUsuarioPorEmail(email) : undefined;
 
   if (!usuario || !(await senhaConfere(senhaDigitada(dados.senha), usuario.senha_hash))) {
+    await tentativas.registrarFalha(chave, agora);
     throw falha('e-mail ou senha incorretos', 401);
   }
 
-  return { usuario: semSenha(usuario), token: await abrirSessao(usuario) };
+  await tentativas.zerar(chave);
+  return { usuario: semSenha(usuario), token: await abrirSessao(usuario, agora) };
 }
 
 export async function sair(token) {

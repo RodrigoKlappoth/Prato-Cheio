@@ -38,6 +38,13 @@ export function criarApp() {
   const app = express();
   app.use(express.json());
 
+  // O limite de tentativas de login conta por e-mail e IP (ADR 0015). Na Vercel,
+  // o IP de quem pediu chega no X-Forwarded-For, que a própria Vercel escreve
+  // por cima do que o cliente mandou. Fora dela, confiar nesse cabeçalho
+  // deixaria qualquer um trocar de IP a cada palpite, e o req.ip fica sendo o
+  // endereço da conexão.
+  app.set('trust proxy', Boolean(process.env.VERCEL));
+
   // Na Vercel, o endereço / é sempre do Express, então a página inicial sai daqui.
   // O resto de public/ sai da CDN da Vercel e, localmente, do express.static.
   app.get('/', (req, res) => res.sendFile(PAGINA_INICIAL));
@@ -66,7 +73,7 @@ export function criarApp() {
   }, 201));
 
   app.post('/api/login', responder(async (req, res) => {
-    const { usuario, token } = await usuarios.entrar(req.body);
+    const { usuario, token } = await usuarios.entrar(req.body, { ip: req.ip });
     gravarSessao(res, token);
     return usuario;
   }));
@@ -79,7 +86,7 @@ export function criarApp() {
 
   // Recuperação de senha (ADR 0014). As duas rotas funcionam sem sessão: quem
   // esqueceu a senha não tem como entrar.
-  app.post('/api/senha/esqueci', responder((req) => usuarios.pedirRecuperacao(req.body)));
+  app.post('/api/senha/esqueci', responder((req) => usuarios.pedirRecuperacao(req.body, new Date(), { ip: req.ip })));
 
   app.post('/api/senha/redefinir', responder((req) => usuarios.redefinirSenha(req.body)));
 

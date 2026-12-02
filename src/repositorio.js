@@ -157,6 +157,39 @@ export async function usarRecuperacao(tokenHash, agora) {
   return count === 1 ? banco().recuperacaoDeSenha.findUnique({ where: { token_hash: tokenHash } }) : undefined;
 }
 
+// Limite de tentativas (ADR 0015). Ler e depois gravar são duas instruções:
+// dois palpites no mesmo milissegundo podem contar como um. O limite é para
+// tornar a adivinhação lenta, não exata, e o upsert pelo menos não falha
+// quando os dois criam a mesma chave ao mesmo tempo.
+export async function buscarLimite(chave) {
+  return banco().limiteDeTentativas.findUnique({ where: { chave } });
+}
+
+export async function gravarLimite({ chave, falhas, janelaDesde, bloqueadaAte }) {
+  const dados = { falhas, janela_desde: janelaDesde, bloqueada_ate: bloqueadaAte };
+  await banco().limiteDeTentativas.upsert({ where: { chave }, create: { chave, ...dados }, update: dados });
+}
+
+export async function apagarLimite(chave) {
+  await banco().limiteDeTentativas.deleteMany({ where: { chave } });
+}
+
+export async function apagarLimitesComPrefixo(prefixo) {
+  await banco().limiteDeTentativas.deleteMany({ where: { chave: { startsWith: prefixo } } });
+}
+
+// Chave que não está bloqueada e cuja janela já passou não conta mais nada: é
+// só uma linha esquecida. A tarefa diária apaga essas linhas.
+export async function apagarLimitesVencidos(agora, janela) {
+  const { count } = await banco().limiteDeTentativas.deleteMany({
+    where: {
+      janela_desde: { lte: new Date(agora.getTime() - janela) },
+      OR: [{ bloqueada_ate: null }, { bloqueada_ate: { lte: agora } }]
+    }
+  });
+  return count;
+}
+
 // O rastro da mudança de localidade da conta (RN-08, ADR 0012). Fica ao lado da
 // atualização da conta porque as duas escritas contam a mesma mudança por dois
 // lados: onde a pessoa está agora, e de onde ela saiu.
